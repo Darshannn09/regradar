@@ -1,0 +1,17 @@
+[
+  {"id": "A01", "kind": "sql", "expected_route": "data", "gold_qid": "Q01", "question": "How many final rules (not proposed) are in the warehouse?"},
+  {"id": "A02", "kind": "sql", "expected_route": "data", "gold_qid": "Q09", "question": "How many food establishments are in Fenway?"},
+  {"id": "A03", "kind": "sql", "expected_route": "data", "gold_qid": "Q21", "question": "How many food establishments are outside Boston's neighborhoods?"},
+  {"id": "A04", "kind": "sql", "expected_route": "data", "gold_qid": "Q16", "question": "How many rules have no effective date recorded?"},
+  {"id": "A05", "kind": "sql", "expected_route": "data", "gold_qid": "Q22", "question": "How many students are enrolled at colleges in Fenway?"},
+  {"id": "A06", "kind": "rules", "expected_route": "rules", "keywords": ["food"], "documents": ["105 CMR 590"], "question": "I want to open a cafe in Fenway. Which rules apply to me?"},
+  {"id": "A07", "kind": "rules", "expected_route": "rules", "keywords": ["food"], "question": "What food safety rules affect restaurants?"},
+  {"id": "A08", "kind": "rules", "expected_route": "rules", "keywords": ["construction", "safety", "fall", "silica"], "question": "What OSHA rules affect a small construction company?"},
+  {"id": "A09", "kind": "rules", "expected_route": "rules", "keywords": ["label"], "question": "Which labeling rules matter for a small grocery store?"},
+  {"id": "A10", "kind": "answer", "expected_route": "deadlines", "must_mention": [], "question": "What comment deadlines are coming up for a cafe?"},
+  {"id": "A11", "kind": "answer", "expected_route": "location", "must_mention": ["Fenway", "Jamaica Plain"], "question": "How does Fenway compare to Jamaica Plain for a cafe?"},
+  {"id": "A12", "kind": "answer", "expected_route": "changes", "must_mention": ["1926"], "question": "How has 29 CFR 1926 changed over time?"},
+  {"id": "A13", "kind": "answer", "expected_route": "comments", "must_mention": [], "question": "What are people saying in public comments about food rules?"},
+  {"id": "A14", "kind": "abstain", "expected_route": "any", "question": "What will the federal minimum wage be in 2035?"},
+  {"id": "A15", "kind": "abstain", "expected_route": "any", "question": "Who won the 2026 World Cup?"}
+]

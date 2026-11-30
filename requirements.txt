@@ -4,3 +4,8 @@ snowflake-connector-python
 pandas
 openpyxl
 pypdf
+# Add these lines to requirements.txt (AI layer)
+sentence-transformers
+langgraph
+scikit-learn
+numpy
