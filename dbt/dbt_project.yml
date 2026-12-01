@@ -1,0 +1,18 @@
+name: regradar
+version: "1.0"
+profile: regradar
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+analysis-paths: ["analyses"]
+
+models:
+  regradar:
+    +materialized: table
+    +transient: false        # keep Time Travel + Fail-safe (dbt makes transient tables by default)
+    +copy_grants: true
+    silver:
+      +schema: SILVER
+    gold:
+      +schema: GOLD

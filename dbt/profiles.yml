@@ -1,0 +1,16 @@
+regradar:
+  target: dev
+  outputs:
+    dev: &base
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT', 'not-set') }}"
+      user: "{{ env_var('SNOWFLAKE_USER', 'not-set') }}"
+      password: "{{ env_var('SNOWFLAKE_PASSWORD', 'not-set') }}"
+      role: "{{ env_var('SNOWFLAKE_ROLE', 'REGRADAR_DEV') }}"
+      warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', 'REGRADAR_WH') }}"
+      database: "{{ env_var('SNOWFLAKE_DATABASE', 'REGRADAR_DB') }}"
+      schema: DBT_DARSHAN
+      threads: 4
+    prod:
+      <<: *base
+      schema: PUBLIC

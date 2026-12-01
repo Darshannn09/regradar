@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Raw API payloads loaded by ingestion/30_load_bronze.py (PAYLOAD VARIANT + SOURCE_FILE + LOADED_AT)
+    schema: BRONZE
+    tables:
+      - name: RAW_FEDERAL_REGISTER
+      - name: RAW_REGULATIONS_GOV
+      - name: RAW_ECFR_VERSIONS
+      - name: RAW_ECFR
+      - name: RAW_CONGRESS
+      - name: RAW_MA_BILLS
+      - name: RAW_MA_REGULATIONS
+      - name: RAW_NAICS
+      - name: RAW_BOSTON_NEIGHBORHOODS
+      - name: RAW_CENSUS_ACS
+      - name: RAW_COLLEGES
+      - name: RAW_MBTA_STATIONS
+      - name: RAW_BUSINESS_PATTERNS
+      - name: RAW_BOSTON_FOOD_LICENSES

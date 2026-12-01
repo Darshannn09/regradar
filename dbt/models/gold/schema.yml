@@ -1,0 +1,65 @@
+version: 2
+
+# Primary-key and foreign-key checks from sql/06_data_quality_checks.sql.
+# Snowflake does not enforce keys, so dbt tests them on every build.
+
+models:
+  - name: dim_date
+    columns:
+      - name: date_key
+        tests: [unique]                       # PK: Duplicate DATE_KEY in DIM_DATE
+
+  - name: dim_rule
+    columns:
+      - name: document_number
+        tests: [unique]                       # PK: Duplicate DOCUMENT_NUMBER in DIM_RULE
+
+  - name: fact_rule
+    columns:
+      - name: rule_key
+        tests:
+          - unique                            # PK: Duplicate RULE_KEY in FACT_RULE
+          - relationships:                    # FK: FACT_RULE -> DIM_RULE
+              to: ref('dim_rule')
+              field: rule_key
+      - name: primary_agency_key
+        tests:
+          - relationships:                    # FK: FACT_RULE -> DIM_AGENCY
+              to: ref('dim_agency')
+              field: agency_key
+      - name: publication_date_key
+        tests:
+          - relationships:                    # FK: FACT_RULE -> DIM_DATE (publication)
+              to: ref('dim_date')
+              field: date_key
+      - name: effective_date_key
+        tests:
+          - relationships:                    # FK: FACT_RULE -> DIM_DATE (effective)
+              to: ref('dim_date')
+              field: date_key
+
+  - name: bridge_rule_industry
+    columns:
+      - name: industry_key
+        tests:
+          - relationships:                    # FK: BRIDGE_RULE_INDUSTRY -> DIM_INDUSTRY
+              to: ref('dim_industry')
+              field: industry_key
+
+  - name: fact_cfr_change
+    columns:
+      - name: cfr_part_key
+        tests:
+          - relationships:                    # FK: FACT_CFR_CHANGE -> DIM_CFR_PART
+              to: ref('dim_cfr_part')
+              field: cfr_part_key
+
+  - name: fact_establishment
+    columns:
+      - name: establishment_id
+        tests: [unique]                       # PK: Duplicate ESTABLISHMENT_ID in FACT_ESTABLISHMENT
+      - name: neighborhood_key
+        tests:
+          - relationships:                    # FK: FACT_ESTABLISHMENT -> DIM_NEIGHBORHOOD
+              to: ref('dim_neighborhood')
+              field: neighborhood_key
