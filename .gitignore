@@ -29,3 +29,5 @@ Thumbs.db
 airflow/.env
 airflow/logs/
 airflow/config/
+__pycache__/
+dbt/.user.yml
