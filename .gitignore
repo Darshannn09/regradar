@@ -26,3 +26,6 @@ airflow/logs/
 Thumbs.db
 .vscode/
 .idea/
+airflow/.env
+airflow/logs/
+airflow/config/
