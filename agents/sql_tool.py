@@ -17,6 +17,7 @@ import text2sql_eval as t  # noqa: E402  (reuses the evaluated prompt + helpers)
 
 from regradar_core.ai import db  # noqa: E402
 from regradar_core.ai.config import SQL_MODEL  # noqa: E402
+from regradar_core.ai.llm import chat  # noqa: E402
 
 DOCS_PATH = REPO_ROOT / "eval" / "schema_docs.md"
 
@@ -55,7 +56,7 @@ def answer_with_sql(question, model=SQL_MODEL):
     history, sql, cols, rows, err, attempt = [], None, [], [], None, 0
     for attempt in range(1, t.MAX_ATTEMPTS + 1):
         prompt = t.spider2_prompt(schema, docs, samples, question, history)
-        text, _ = t.complete(cur, model, prompt)
+        text = chat(prompt, model=model)  # local Ollama, same model as our eval
         sql = t.extract_sql(text)
         cols, rows, err = run_select(cur, sql)
         if err:

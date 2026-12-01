@@ -44,7 +44,7 @@ def industry_title(naics_code, cur=None):
     return rows[0]["naics_title"] if rows else None
 
 
-def match(naics_code=None, text=None, limit=20, weights=None, cur=None):
+def match(naics_code=None, text=None, limit=20, weights=None, cur=None, source=None):
     """Top rules for a business (naics_code) and/or free text. Returns a list of dicts."""
     w_vec, w_kw, w_ind = weights or SEARCH_WEIGHTS
     if not text and naics_code:
@@ -56,6 +56,7 @@ def match(naics_code=None, text=None, limit=20, weights=None, cur=None):
     params = {"qv": to_sql_vector(embed_one(text)), "lim": int(limit), "model": EMBED_MODEL,
               "naics": naics_code or ""}
     params.update({f"k{i}": t for i, t in enumerate(terms)})
+    params["src"] = source or ""
     kw_expr = " + ".join(f"IFF(CONTAINS(t.txt, %(k{i})s), 1, 0)" for i in range(len(terms))) or "0"
     ind_filter = ("IFF(CONTAINS(i.naics_code, '-'), "
                   "LEFT(%(naics)s, 2) BETWEEN SPLIT_PART(i.naics_code, '-', 1) AND SPLIT_PART(i.naics_code, '-', 2), "
@@ -70,7 +71,7 @@ def match(naics_code=None, text=None, limit=20, weights=None, cur=None):
                    MAX(VECTOR_COSINE_SIMILARITY(c.embedding, q.v)) AS vec_score,
                    MAX_BY(c.chunk_text, VECTOR_COSINE_SIMILARITY(c.embedding, q.v)) AS snippet
             FROM REGRADAR_DB.AI.RULE_CHUNKS c, q
-            WHERE c.model = %(model)s AND c.document_number IS NOT NULL
+            WHERE c.model = %(model)s AND c.document_number IS NOT NULL{" AND c.source_system = %(src)s" if source else ""}
             GROUP BY c.document_number),
         t AS (
             SELECT document_number, LOWER(COALESCE(title, '') || ' ' || COALESCE(abstract, '')) AS txt

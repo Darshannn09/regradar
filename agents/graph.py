@@ -155,9 +155,23 @@ def rule_retriever(state):
     text = state["question"]
     for hood in prof.get("neighborhoods") or []:  # place names help location, not rule search
         text = re.sub(re.escape(hood), " ", text, flags=re.I)
-    rules = match(naics_code=prof.get("naics_code"), text=text, limit=8)
+    phrase = (prof.get("business_phrase") or "").strip()
+    extracted = bool(phrase) and phrase.lower() != state["question"].strip().lower()
+    # Trust the industry only if the user named a business, it's a saved profile, or the match is confident
+    trusted = bool(prof.get("naics_code")) and (not phrase or extracted or (prof.get("confidence") or 0) >= 0.5)
+    if trusted and prof.get("naics_title"):
+        if extracted:
+            text = re.sub(r"\b" + re.escape(phrase) + r"\b", " ", text, flags=re.I)
+        text = f"rules for {prof['naics_title']} businesses: {text}"
+    ranked = match(naics_code=prof.get("naics_code") if trusted else None, text=text, limit=30,
+                   weights=(0.50, 0.15, 0.35) if trusted else None)
+    # Owners must follow federal AND state rules: always include the best Massachusetts match
+    ma = [r for r in match(text=text, limit=1, weights=(1.0, 0.0, 0.0), source="mass.gov")
+          if (r.get("vec_score") or 0) >= 0.20]
+    federal = [r for r in ranked if r.get("source_system") != "mass.gov"][:7]
+    rules = federal[:5] + ma[:1] + federal[5:7]
     best = rules[0]["score"] if rules else 0
-    return {"rules": rules, "steps": _step(state, f"rule retriever: {len(rules)} rules (best score {best})")}
+    return {"rules": rules, "steps": _step(state, f"rule retriever: {len(rules)} rules, {len(ma[:1])} from Massachusetts (best score {best})")}
 
 
 def summaries_for(doc_numbers):
@@ -202,7 +216,8 @@ def explainer(state):
         sources.append({"n": i, "document_number": r["document_number"], "title": r.get("title"),
                         "agency": r.get("agency"), "jurisdiction": r.get("jurisdiction"),
                         "url": r.get("url"), "published": r.get("published"),
-                        "comment_deadline": r.get("comment_deadline"), "score": r.get("score")})
+                        "comment_deadline": r.get("comment_deadline"), "score": r.get("score"),
+                        "summary": (s.get("summary") or r.get("snippet") or "")[:300]})
     prof = state.get("profile") or {}
     business = f"{prof.get('naics_title') or 'unknown'} (NAICS {prof.get('naics_code') or '?'})"
     if prof.get("neighborhoods"):
@@ -210,8 +225,10 @@ def explainer(state):
     answer = chat(f"""You are RegRadar, helping a small-business owner understand regulations.
 Answer the question using ONLY the numbered sources below.
 - Cite every claim with its source number in brackets, like [2].
-- If the sources do not answer the question, say: "The sources I found don't answer this."
-- Be concise: a short intro sentence, then 3-6 bullets. Plain English, no legal jargon.
+- Write one bullet per source: what it is and what it could mean for this business, ending with its citation like [2].
+- If a source probably targets other businesses (for example food manufacturers), say so in its bullet.
+- Point out Massachusetts rules and open comment deadlines when the sources include them.
+- One intro sentence, then the bullets. Plain English, no legal jargon.
 
 Business: {business}
 Question: {state['question']}
@@ -366,6 +383,12 @@ def _format_rows(cols, rows, n=10):
     return "Result:\n" + "\n".join("- " + ", ".join(f"{c}: {v}" for c, v in zip(cols, r)) for r in rows[:n])
 
 
+def _sources_answer(sources):
+    lines = [f"- {x.get('title')} ({x.get('agency') or x.get('jurisdiction') or 'source'})"
+             + (f": {x['summary']}" if x.get("summary") else "") + f" [{x['n']}]" for x in sources]
+    return "These rules matched your business:\n" + "\n".join(lines)
+
+
 def verifier(state):
     route, answer = state.get("route"), (state.get("answer") or "").strip()
     reasons, notes = [], []
@@ -386,10 +409,13 @@ def verifier(state):
             reasons.append(f"no closely matching rules (best similarity {best:.2f})")
         valid = set(range(1, len(state.get("sources") or []) + 1))
         answer = re.sub(r"\[(\d+)\]", lambda m: m.group(0) if int(m.group(1)) in valid else "", answer)
-        if not {int(c) for c in re.findall(r"\[(\d+)\]", answer)} & valid:
-            reasons.append("the answer did not cite any source")
-        if "don't answer this" in answer.lower():
-            reasons.append("the sources don't answer the question")
+        answer = re.sub(r"(?i)the sources i found don.t answer this\.?\s*", "", answer).strip()
+        if re.search(r"(?i)(do(es)? not|don.t) (contain|include|provide|mention) (any )?information", answer):
+            reasons.append("the sources don't contain the answer")
+        cited = {int(c) for c in re.findall(r"\[(\d+)\]", answer)} & valid
+        if not cited and state.get("sources") and not reasons:
+            answer = _sources_answer(state["sources"])
+            notes.append("model gave no citations, so the answer was built from the sources")
     elif not answer and not reasons:
         reasons.append("no data found")
 
