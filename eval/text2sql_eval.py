@@ -18,6 +18,13 @@ Run from the repo root (venv active):
     python eval/text2sql_eval.py --limit 5        # quick test
     python eval/text2sql_eval.py --model mistral-large2
     python eval/text2sql_eval.py --conditions baseline,docs_only,spider2   # ablation: which technique helps?
+
+  Where the model runs (--provider):
+    cortex  (default) Snowflake Cortex COMPLETE. Not available on Snowflake trial accounts.
+    ollama            a free local model on your laptop (install Ollama, then e.g. `ollama pull qwen2.5-coder:7b`)
+                      python eval/text2sql_eval.py --provider ollama --model qwen2.5-coder:7b
+    openai            any OpenAI-compatible API, using LLM_BASE_URL and LLM_API_KEY from .env
+  The SQL itself always runs in Snowflake, so scoring is identical for every provider.
 Results: printed summary, eval/results/<run>.csv, and table REGRADAR_DB.APP.TEXT2SQL_EVAL.
 """
 import argparse
@@ -31,6 +38,7 @@ import time
 from decimal import Decimal
 from pathlib import Path
 
+import requests
 import snowflake.connector
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +48,7 @@ from common import env_key  # noqa: E402  (also loads .env)
 EVAL_DIR = Path(__file__).resolve().parent
 MODELS = ["claude-3-5-sonnet", "mistral-large2", "llama3.1-70b", "snowflake-arctic"]
 MAX_ATTEMPTS = 3
+PROVIDER = "cortex"
 
 
 # ---------------------------------------------------------------- Snowflake
@@ -56,6 +65,11 @@ def connect():
 
 
 def pick_model(cur, wanted):
+    if PROVIDER != "cortex":
+        if not wanted:
+            raise SystemExit("Give the model name with --model, e.g. --model qwen2.5-coder:7b")
+        complete(cur, wanted, "Reply with the word OK.")   # fails loudly if the model is not reachable
+        return wanted
     for m in ([wanted] if wanted else []) + MODELS:
         try:
             cur.execute("SELECT SNOWFLAKE.CORTEX.COMPLETE(%s, 'Reply with the word OK.')", (m,))
@@ -67,9 +81,22 @@ def pick_model(cur, wanted):
 
 
 def complete(cur, model, prompt):
+    """Ask the model for SQL. Returns (text, seconds)."""
     start = time.time()
-    cur.execute("SELECT SNOWFLAKE.CORTEX.COMPLETE(%s, %s)", (model, prompt))
-    return cur.fetchone()[0], time.time() - start
+    if PROVIDER == "cortex":
+        cur.execute("SELECT SNOWFLAKE.CORTEX.COMPLETE(%s, %s)", (model, prompt))
+        return cur.fetchone()[0], time.time() - start
+    if PROVIDER == "ollama":
+        base, key = os.getenv("LLM_BASE_URL") or "http://localhost:11434/v1", None
+    else:
+        base, key = env_key("LLM_BASE_URL"), env_key("LLM_API_KEY")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    r = requests.post(f"{base.rstrip('/')}/chat/completions", headers=headers, timeout=600,
+                      json={"model": model, "temperature": 0,
+                            "messages": [{"role": "user", "content": prompt}]})
+    if r.status_code != 200:
+        raise SystemExit(f"Model call failed ({r.status_code}): {r.text[:300]}")
+    return r.json()["choices"][0]["message"]["content"], time.time() - start
 
 
 def run_sql(cur, sql):
@@ -201,15 +228,19 @@ def main():
     ap.add_argument("--model")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--conditions", default="baseline,spider2")
+    ap.add_argument("--provider", default="cortex", choices=["cortex", "ollama", "openai"])
     args = ap.parse_args()
+    global PROVIDER
+    PROVIDER = args.provider
 
     questions = json.loads((EVAL_DIR / "questions.json").read_text(encoding="utf-8"))[: args.limit]
     docs = (EVAL_DIR / "schema_docs.md").read_text(encoding="utf-8")
     conn, cur = connect()
     model = pick_model(cur, args.model)
+    model_label = model if PROVIDER == "cortex" else f"{PROVIDER}:{model}"
     schema, samples = schema_listing(cur), sample_values(cur)
     run_id = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-    print(f"Model: {model}   questions: {len(questions)}   run: {run_id}\n")
+    print(f"Model: {model_label}   questions: {len(questions)}   run: {run_id}\n")
 
     gold = {}
     for q in questions:
@@ -223,7 +254,7 @@ def main():
         for q in questions:
             sql, rows, error, attempts, latency, chars = answer(cur, model, condition, q, schema, docs, samples)
             ok = is_correct(gold[q["id"]], rows)
-            results.append(dict(run_id=run_id, model=model, condition=condition, qid=q["id"],
+            results.append(dict(run_id=run_id, model=model_label, condition=condition, qid=q["id"],
                                 difficulty=q["difficulty"], pattern=q["pattern"], question=q["question"],
                                 predicted_sql=sql, attempts=attempts, executed=error is None,
                                 correct=ok, latency_s=round(latency, 2), prompt_chars=chars,

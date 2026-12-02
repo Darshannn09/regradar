@@ -12,7 +12,7 @@ WITH checks AS (
   SELECT 'Structure' AS area, 'Bronze tables using PAYLOAD' AS check_name,
          (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
           WHERE table_schema = 'BRONZE' AND data_type = 'VARIANT' AND column_name = 'PAYLOAD') AS actual,
-         13 AS expected
+         14 AS expected
 
   -- ---------- Reconciliation: no rows lost between layers ----------
   UNION ALL SELECT 'Reconciliation', 'Bronze rules = silver RULES',
