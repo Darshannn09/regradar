@@ -1,0 +1,315 @@
+run_id,model,condition,qid,difficulty,pattern,question,predicted_sql,attempts,executed,correct,latency_s,prompt_chars,error
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q01,easy,dimension filter,How many final rules (not proposed rules) are in the warehouse?,"SELECT COUNT(RULE_KEY) AS FINAL_RULE_COUNT
+FROM REGRADAR_DB.GOLD.DIM_RULE
+WHERE ACTION = 'Final Rule'",1,True,False,3.31,3728,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q02,medium,date dimension join,How many proposed rules were published in 2025?,"SELECT COUNT(RULE_KEY) AS PROPOSED_RULES_PUBLISHED_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE YEAR(PUBLICATION_DATE_KEY) = 2025 AND ACTION = 'Proposed'",1,False,False,2.45,3712,000904 (42000): SQL compilation error: error line 3 at position 44
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q03,medium,top-N by dimension,Which 5 agencies are the primary agency on the most rules?,"SELECT 
+    d.AGENCY_NAME,
+    COUNT(f.RULE_KEY) AS RULE_COUNT
+FROM 
+    REGRADAR_DB.GOLD.FACT_RULE f
+JOIN 
+    REGRADAR_DB.GOLD.DIM_AGENCY d ON f.PRIMARY_AGENCY_KEY = d.AGENCY_KEY
+GROUP BY 
+    d.AGENCY_NAME
+ORDER BY 
+    RULE_COUNT DESC
+LIMIT 5",1,True,True,3.61,3723,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q04,easy,boolean flag,How many rules are open for public comment?,"SELECT COUNT(RULE_KEY) AS OPEN_FOR_COMMENT_RULE_COUNT
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE IS_OPEN_FOR_COMMENT = TRUE",1,True,True,1.6,3708,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q05,medium,measure aggregation,"What is the average comment period, in days, for proposed rules?","SELECT AVG(COMMENT_PERIOD_DAYS) AS AVG_COMMENT_PERIOD_DAYS
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE ACTION = 'Proposed'",1,False,False,1.63,3729,000904 (42000): SQL compilation error: error line 3 at position 6
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q06,hard,bridge + distinct count,How many different rules affect restaurants (NAICS 722) or retailers (NAICS 44-45)?,"SELECT COUNT(DISTINCT r.RULE_KEY) AS distinct_rule_count
+FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bri
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY di ON bri.INDUSTRY_KEY = di.INDUSTRY_KEY
+JOIN REGRADAR_DB.GOLD.DIM_RULE r ON bri.RULE_KEY = r.RULE_KEY
+WHERE di.NAICS_CODE IN ('722', '44', '45')",1,True,False,4.53,3748,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q07,hard,bridge + date dimension,How many different rules affecting construction (NAICS 23) were published in 2026?,"SELECT COUNT(DISTINCT r.RULE_KEY) AS rule_count
+FROM REGRADAR_DB.GOLD.DIM_RULE r
+JOIN REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY ri ON r.RULE_KEY = ri.RULE_KEY
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON ri.INDUSTRY_KEY = i.INDUSTRY_KEY
+JOIN REGRADAR_DB.GOLD.FACT_RULE fr ON r.RULE_KEY = fr.RULE_KEY
+WHERE i.NAICS_CODE = '23'
+  AND YEAR(fr.PUBLICATION_DATE_KEY) = 2026",1,False,False,5.79,3747,002016 (22000): SQL compilation error:
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q08,easy,top-N by dimension,Which Boston neighborhood has the most food establishments?,"SELECT 
+    n.NEIGHBORHOOD_NAME,
+    COUNT(e.establishment_id) AS FOOD_ESTABLISHMENT_COUNT
+FROM 
+    REGRADAR_DB.GOLD.FACT_ESTABLISHMENT e
+JOIN 
+    REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD n ON e.neighborhood_key = n.neighborhood_key
+WHERE 
+    n.city = 'Boston'
+    AND e.food_establishment_count > 0
+GROUP BY 
+    n.NEIGHBORHOOD_NAME
+ORDER BY 
+    FOOD_ESTABLISHMENT_COUNT DESC
+LIMIT 1",1,False,False,5.3,3724,000904 (42000): SQL compilation error: error line 10 at position 8
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q09,easy,dimension filter,How many food establishments are in Fenway?,"SELECT COUNT(*) AS FOOD_ESTABLISHMENT_COUNT
+FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE n
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD nh ON n.NEIGHBORHOOD_KEY = nh.NEIGHBORHOOD_KEY
+WHERE nh.NEIGHBORHOOD_NAME = 'Fenway'",1,True,False,3.52,3708,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q10,easy,dimension filter,How many residents live in Jamaica Plain?,"SELECT RESIDENTS
+FROM REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD
+WHERE NEIGHBORHOOD_NAME = 'Jamaica Plain'",1,False,False,1.75,3706,000904 (42000): SQL compilation error: error line 1 at position 7
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q11,medium,domain code (NAICS),"According to Census business counts, how many cafes and snack bars are in ZIP code 02130?","SELECT SUM(ESTABLISHMENTS) AS TOTAL_ESTABLISHMENTS
+FROM REGRADAR_DB.GOLD.FACT_BUSINESS_COUNT
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY ON FACT_BUSINESS_COUNT.INDUSTRY_KEY = DIM_INDUSTRY.INDUSTRY_KEY
+WHERE ZIP_KEY = 2130
+  AND NAICS_TITLE IN ('Café', 'Snack Bar')",1,True,False,4.07,3754,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q12,medium,transaction fact,How many substantive changes have been made to the OSHA construction safety rules (29 CFR 1926)?,"SELECT COUNT(*)
+FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE
+JOIN REGRADAR_DB.GOLD.DIM_CFR_PART ON REGRADAR_DB.GOLD.FACT_CFR_CHANGE.CFR_PART_KEY = REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_PART_KEY
+WHERE REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_TITLE = 29 AND REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_PART = 1926 AND REGRADAR_DB.GOLD.FACT_CFR_CHANGE.IS_SUBSTANTIVE = TRUE",1,True,True,5.43,3761,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q13,hard,SCD Type 2 as-of,"On what date did the version of 21 CFR 117 that was in force on March 1, 2025 start?","SELECT 
+    MIN(VALID_FROM) AS CFR_CHANGE_DATE
+FROM 
+    REGRADAR_DB.GOLD.DIM_CFR_PART
+WHERE 
+    CFR_TITLE = 21 AND CFR_PART = 117 AND VALID_TO >= '2025-03-01'",1,True,True,2.73,3749,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q14,easy,SCD Type 2 count,How many versions of 29 CFR 1926 are stored?,"SELECT COUNT(*) AS VERSION_COUNT
+FROM REGRADAR_DB.GOLD.DIM_CFR_PART
+WHERE CFR_TITLE = 29 AND CFR_PART = 1926",1,True,True,1.88,3709,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q15,hard,role-playing date,How many rules took effect in 2025?,"SELECT COUNT(RULE_KEY) AS RULES_TAKEN_EFFECT_IN_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE EFFECTIVE_DATE_KEY IN (
+    SELECT DATE_KEY
+    FROM REGRADAR_DB.GOLD.DIM_DATE
+    WHERE YEAR = 2025
+)",1,True,True,3.02,3700,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q16,hard,unknown member (-1),How many rules have no effective date recorded?,"SELECT COUNT(RULE_KEY) AS RULES_WITH_NO_EFFECTIVE_DATE
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE EFFECTIVE_DATE_KEY IS NULL",1,True,False,1.71,3712,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q17,easy,boolean flag,How many bills are flagged as relevant to small businesses?,"SELECT COUNT(*) AS SMALL_BUSINESS_RELEVANT_BILLS
+FROM REGRADAR_DB.GOLD.FACT_BILL
+WHERE IS_SMALL_BUSINESS_RELEVANT = TRUE",1,True,True,1.87,3724,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q18,medium,date dimension join,In which month of 2025 were the most rules published?,"SELECT 
+    d.MONTH_NAME, 
+    COUNT(r.RULE_KEY) AS RULE_COUNT
+FROM 
+    REGRADAR_DB.GOLD.FACT_RULE r
+JOIN 
+    REGRADAR_DB.GOLD.DIM_DATE d ON r.PUBLICATION_DATE_KEY = d.DATE_KEY
+WHERE 
+    d.YEAR = 2025
+GROUP BY 
+    d.MONTH_NAME
+ORDER BY 
+    RULE_COUNT DESC
+LIMIT 1",1,True,True,3.96,3718,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q19,easy,measure filter,How many rules were issued jointly by more than one agency?,"SELECT COUNT(RULE_KEY) AS RULE_COUNT
+FROM REGRADAR_DB.GOLD.BRIDGE_RULE_AGENCY
+GROUP BY RULE_KEY
+HAVING COUNT(AGENCY_KEY) > 1",1,True,False,2.02,3724,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q20,medium,date + agency,How many rules did the Environmental Protection Agency publish as primary agency in 2024?,"SELECT COUNT(RULE_KEY) AS RULE_COUNT
+FROM REGRADAR_DB.GOLD.FACT_RULE
+JOIN REGRADAR_DB.GOLD.DIM_AGENCY ON FACT_RULE.PRIMARY_AGENCY_KEY = DIM_AGENCY.AGENCY_KEY
+WHERE DIM_AGENCY.AGENCY_NAME = 'Environmental Protection Agency'
+  AND YEAR(FACT_RULE.PUBLICATION_DATE_KEY) = 2024",1,False,False,3.5,3754,002016 (22000): SQL compilation error:
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q21,hard,unknown member (-1),How many food establishments are outside Boston's neighborhoods?,"SELECT COUNT(*)
+FROM REGRADAR_DB.GOLD.FACT_ESTABLISHMENT fe
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD dn ON fe.NEIGHBORHOOD_KEY = dn.NEIGHBORHOOD_KEY
+WHERE dn.CITY != 'Boston'",1,True,False,2.75,3729,
+20261106_152438,ollama:qwen2.5-coder:7b,baseline,Q22,medium,dimension filter,How many students are enrolled at colleges located in Fenway?,"SELECT SUM(STUDENTS_NEARBY) AS TOTAL_STUDENTS
+FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD ON FACT_NEIGHBORHOOD_PROFILE.NEIGHBORHOOD_KEY = DIM_NEIGHBORHOOD.NEIGHBORHOOD_KEY
+WHERE DIM_NEIGHBORHOOD.NEIGHBORHOOD_NAME = 'Fenway'",1,True,True,4.03,3726,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q01,easy,dimension filter,How many final rules (not proposed rules) are in the warehouse?,"SELECT COUNT(DISTINCT f.rule_key) AS final_rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_RULE d ON f.rule_key = d.rule_key
+WHERE d.document_type = 'Rule'",1,True,True,6.92,8960,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q02,medium,date dimension join,How many proposed rules were published in 2025?,"SELECT COUNT(DISTINCT f.rule_key) AS proposed_rules_published_in_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_RULE d ON f.rule_key = d.rule_key
+WHERE d.document_type = 'Proposed Rule'
+  AND f.publication_date_key BETWEEN 20250101 AND 20251231",1,True,True,4.21,8944,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q03,medium,top-N by dimension,Which 5 agencies are the primary agency on the most rules?,"SELECT a.agency_name, COUNT(DISTINCT r.rule_key) AS rule_count
+FROM regradar_db.gold.dim_agency a
+JOIN regradar_db.gold.fact_rule r ON a.agency_key = r.primary_agency_key
+GROUP BY a.agency_name
+ORDER BY rule_count DESC
+LIMIT 5",1,True,True,3.12,8955,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q04,easy,boolean flag,How many rules are open for public comment?,"SELECT COUNT(DISTINCT RULE_KEY) AS RULE_COUNT
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE IS_OPEN_FOR_COMMENT = TRUE",1,True,True,1.66,8940,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q05,medium,measure aggregation,"What is the average comment period, in days, for proposed rules?","SELECT AVG(COMMENT_PERIOD_DAYS) AS AVG_COMMENT_PERIOD_DAYS
+FROM REGRADAR_DB.GOLD.FACT_RULE
+JOIN REGRADAR_DB.GOLD.DIM_RULE ON FACT_RULE.RULE_KEY = DIM_RULE.RULE_KEY
+WHERE DIM_RULE.DOCUMENT_TYPE = 'Proposed Rule'",1,True,True,3.03,8961,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q06,hard,bridge + distinct count,How many different rules affect restaurants (NAICS 722) or retailers (NAICS 44-45)?,"SELECT COUNT(DISTINCT r.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY br
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON br.industry_key = i.industry_key
+JOIN REGRADAR_DB.GOLD.DIM_RULE r ON br.rule_key = r.rule_key
+WHERE i.naics_code IN ('722', '44-45')",1,True,True,4.26,8980,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q07,hard,bridge + date dimension,How many different rules affecting construction (NAICS 23) were published in 2026?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY b ON f.rule_key = b.rule_key
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY d ON b.industry_key = d.industry_key
+JOIN REGRADAR_DB.GOLD.DIM_DATE d2 ON f.PUBLICATION_DATE_KEY = d2.DATE_KEY
+WHERE d.NAICS_CODE = '23' AND d2.YEAR = 2026",1,True,True,5.41,8979,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q08,easy,top-N by dimension,Which Boston neighborhood has the most food establishments?,"SELECT n.neighborhood_name
+FROM regradar_db.gold.dim_neighborhood n
+JOIN regradar_db.gold.fact_establishment e ON n.neighborhood_key = e.neighborhood_key
+JOIN regradar_db.gold.dim_industry i ON e.industry_key = i.industry_key
+WHERE i.naics_code = '722'
+GROUP BY n.neighborhood_name
+ORDER BY SUM(e.establishment_count) DESC
+LIMIT 1",1,True,False,4.09,8956,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q09,easy,dimension filter,How many food establishments are in Fenway?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_ESTABLISHMENT 
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD ON REGRADAR_DB.GOLD.FACT_ESTABLISHMENT.NEIGHBORHOOD_KEY = REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD.NEIGHBORHOOD_KEY 
+WHERE REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD.NEIGHBORHOOD_NAME = 'Fenway'",1,True,True,4.66,8940,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q10,easy,dimension filter,How many residents live in Jamaica Plain?,"SELECT RESIDENTS 
+FROM REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD 
+WHERE NEIGHBORHOOD_NAME = 'Jamaica Plain'",1,False,False,1.76,8938,000904 (42000): SQL compilation error: error line 1 at position 7
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q11,medium,domain code (NAICS),"According to Census business counts, how many cafes and snack bars are in ZIP code 02130?","SELECT ESTABLISHMENTS
+FROM REGRADAR_DB.GOLD.FACT_BUSINESS_COUNT
+WHERE ZIP_KEY = (SELECT ZIP_KEY FROM REGRADAR_DB.GOLD.DIM_ZIP WHERE ZIP_CODE = '02130')
+  AND INDUSTRY_KEY = (SELECT INDUSTRY_KEY FROM REGRADAR_DB.GOLD.DIM_INDUSTRY WHERE NAICS_CODE = '722515')",1,True,True,4.13,8986,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q12,medium,transaction fact,How many substantive changes have been made to the OSHA construction safety rules (29 CFR 1926)?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE 
+JOIN REGRADAR_DB.GOLD.DIM_CFR_PART ON REGRADAR_DB.GOLD.FACT_CFR_CHANGE.CFR_PART_KEY = REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_PART_KEY 
+WHERE REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_CITATION = '29 CFR 1926' AND REGRADAR_DB.GOLD.FACT_CFR_CHANGE.IS_SUBSTANTIVE = TRUE",1,True,True,5.05,8993,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q13,hard,SCD Type 2 as-of,"On what date did the version of 21 CFR 117 that was in force on March 1, 2025 start?","SELECT valid_from
+FROM REGRADAR_DB.GOLD.DIM_CFR_PART
+WHERE cfr_citation = '21 CFR 117'
+  AND valid_from <= DATE '2025-03-01'
+  AND valid_to > DATE '2025-03-01'
+ORDER BY valid_from DESC
+LIMIT 1",1,True,True,3.73,8981,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q14,easy,SCD Type 2 count,How many versions of 29 CFR 1926 are stored?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.DIM_CFR_PART 
+WHERE CFR_CITATION = '29 CFR 1926'",1,True,True,1.8,8941,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q15,hard,role-playing date,How many rules took effect in 2025?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_DATE d ON f.EFFECTIVE_DATE_KEY = d.DATE_KEY
+WHERE d.YEAR = 2025",1,True,True,2.96,8932,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q16,hard,unknown member (-1),How many rules have no effective date recorded?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_RULE 
+WHERE EFFECTIVE_DATE_KEY = -1",1,True,True,1.38,8944,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q17,easy,boolean flag,How many bills are flagged as relevant to small businesses?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_BILL 
+WHERE IS_SMALL_BUSINESS_RELEVANT = TRUE",1,True,True,1.58,8956,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q18,medium,date dimension join,In which month of 2025 were the most rules published?,"SELECT d.MONTH_NAME
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_DATE d ON f.PUBLICATION_DATE_KEY = d.DATE_KEY
+WHERE d.YEAR = 2025
+GROUP BY d.MONTH_NAME
+ORDER BY COUNT(DISTINCT f.RULE_KEY) DESC
+LIMIT 1",1,True,True,3.71,8950,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q19,easy,measure filter,How many rules were issued jointly by more than one agency?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+WHERE f.agency_count > 1",1,True,True,1.85,8956,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q20,medium,date + agency,How many rules did the Environmental Protection Agency publish as primary agency in 2024?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON f.PRIMARY_AGENCY_KEY = a.AGENCY_KEY
+WHERE a.AGENCY_NAME = 'Environmental Protection Agency' AND f.PUBLICATION_DATE_KEY BETWEEN 20240101 AND 20241231",1,True,True,4.73,8986,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q21,hard,unknown member (-1),How many food establishments are outside Boston's neighborhoods?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_ESTABLISHMENT 
+WHERE NEIGHBORHOOD_KEY = -1",1,True,True,1.65,8961,
+20261106_152438,ollama:qwen2.5-coder:7b,docs_only,Q22,medium,dimension filter,How many students are enrolled at colleges located in Fenway?,"SELECT SUM(STUDENTS_NEARBY) AS TOTAL_STUDENTS
+FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD ON FACT_NEIGHBORHOOD_PROFILE.NEIGHBORHOOD_KEY = DIM_NEIGHBORHOOD.NEIGHBORHOOD_KEY
+WHERE DIM_NEIGHBORHOOD.NEIGHBORHOOD_NAME = 'Fenway'",1,True,True,4.89,8958,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q01,easy,dimension filter,How many final rules (not proposed rules) are in the warehouse?,"SELECT COUNT(DISTINCT f.rule_key) AS final_rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_RULE d ON f.rule_key = d.rule_key
+WHERE d.document_type = 'Rule'",1,True,True,3.11,8960,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q02,medium,date dimension join,How many proposed rules were published in 2025?,"SELECT COUNT(DISTINCT f.rule_key) AS proposed_rules_published_in_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_RULE d ON f.rule_key = d.rule_key
+WHERE d.document_type = 'Proposed Rule'
+  AND f.publication_date_key BETWEEN 20250101 AND 20251231",1,True,True,4.95,8944,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q03,medium,top-N by dimension,Which 5 agencies are the primary agency on the most rules?,"SELECT a.agency_name, COUNT(DISTINCT r.rule_key) AS rule_count
+FROM regradar_db.gold.dim_agency a
+JOIN regradar_db.gold.fact_rule r ON a.agency_key = r.primary_agency_key
+GROUP BY a.agency_name
+ORDER BY rule_count DESC
+LIMIT 5",1,True,True,3.87,8955,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q04,easy,boolean flag,How many rules are open for public comment?,"SELECT COUNT(DISTINCT RULE_KEY) AS RULE_COUNT
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE IS_OPEN_FOR_COMMENT = TRUE",1,True,True,1.97,8940,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q05,medium,measure aggregation,"What is the average comment period, in days, for proposed rules?","SELECT AVG(COMMENT_PERIOD_DAYS) AS AVG_COMMENT_PERIOD_DAYS
+FROM REGRADAR_DB.GOLD.FACT_RULE
+JOIN REGRADAR_DB.GOLD.DIM_RULE ON FACT_RULE.RULE_KEY = DIM_RULE.RULE_KEY
+WHERE DIM_RULE.DOCUMENT_TYPE = 'Proposed Rule'",1,True,True,3.94,8961,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q06,hard,bridge + distinct count,How many different rules affect restaurants (NAICS 722) or retailers (NAICS 44-45)?,"SELECT COUNT(DISTINCT r.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY br
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON br.industry_key = i.industry_key
+JOIN REGRADAR_DB.GOLD.DIM_RULE r ON br.rule_key = r.rule_key
+WHERE i.naics_code IN ('722', '44-45')",1,True,True,5.39,8980,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q07,hard,bridge + date dimension,How many different rules affecting construction (NAICS 23) were published in 2026?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY b ON f.rule_key = b.rule_key
+JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY d ON b.industry_key = d.industry_key
+JOIN REGRADAR_DB.GOLD.DIM_DATE d2 ON f.PUBLICATION_DATE_KEY = d2.DATE_KEY
+WHERE d.NAICS_CODE = '23' AND d2.YEAR = 2026",1,True,True,7.26,8979,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q08,easy,top-N by dimension,Which Boston neighborhood has the most food establishments?,"SELECT n.neighborhood_name
+FROM regradar_db.gold.dim_neighborhood n
+JOIN regradar_db.gold.fact_establishment e ON n.neighborhood_key = e.neighborhood_key
+JOIN regradar_db.gold.dim_industry i ON e.industry_key = i.industry_key
+WHERE i.naics_code = '722'
+GROUP BY n.neighborhood_name
+ORDER BY SUM(e.establishment_count) DESC
+LIMIT 1",3,True,False,17.46,28104,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q09,easy,dimension filter,How many food establishments are in Fenway?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_ESTABLISHMENT 
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD ON REGRADAR_DB.GOLD.FACT_ESTABLISHMENT.NEIGHBORHOOD_KEY = REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD.NEIGHBORHOOD_KEY 
+WHERE REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD.NEIGHBORHOOD_NAME = 'Fenway'",1,True,True,6.41,8940,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q10,easy,dimension filter,How many residents live in Jamaica Plain?,"SELECT RESIDENTS 
+FROM REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD 
+WHERE NEIGHBORHOOD_NAME = 'Jamaica Plain'",3,False,False,6.88,27471,000904 (42000): SQL compilation error: error line 1 at position 7
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q11,medium,domain code (NAICS),"According to Census business counts, how many cafes and snack bars are in ZIP code 02130?","SELECT ESTABLISHMENTS
+FROM REGRADAR_DB.GOLD.FACT_BUSINESS_COUNT
+WHERE ZIP_KEY = (SELECT ZIP_KEY FROM REGRADAR_DB.GOLD.DIM_ZIP WHERE ZIP_CODE = '02130')
+  AND INDUSTRY_KEY = (SELECT INDUSTRY_KEY FROM REGRADAR_DB.GOLD.DIM_INDUSTRY WHERE NAICS_CODE = '722515')",1,True,True,5.69,8986,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q12,medium,transaction fact,How many substantive changes have been made to the OSHA construction safety rules (29 CFR 1926)?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE 
+JOIN REGRADAR_DB.GOLD.DIM_CFR_PART ON REGRADAR_DB.GOLD.FACT_CFR_CHANGE.CFR_PART_KEY = REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_PART_KEY 
+WHERE REGRADAR_DB.GOLD.DIM_CFR_PART.CFR_CITATION = '29 CFR 1926' AND REGRADAR_DB.GOLD.FACT_CFR_CHANGE.IS_SUBSTANTIVE = TRUE",1,True,True,6.83,8993,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q13,hard,SCD Type 2 as-of,"On what date did the version of 21 CFR 117 that was in force on March 1, 2025 start?","SELECT valid_from
+FROM REGRADAR_DB.GOLD.DIM_CFR_PART
+WHERE cfr_citation = '21 CFR 117'
+  AND valid_from <= DATE '2025-03-01'
+  AND valid_to > DATE '2025-03-01'
+ORDER BY valid_from DESC
+LIMIT 1",1,True,True,4.77,8981,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q14,easy,SCD Type 2 count,How many versions of 29 CFR 1926 are stored?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.DIM_CFR_PART 
+WHERE CFR_CITATION = '29 CFR 1926'",1,True,True,2.26,8941,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q15,hard,role-playing date,How many rules took effect in 2025?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_DATE d ON f.EFFECTIVE_DATE_KEY = d.DATE_KEY
+WHERE d.YEAR = 2025",1,True,True,3.92,8932,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q16,hard,unknown member (-1),How many rules have no effective date recorded?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_RULE 
+WHERE EFFECTIVE_DATE_KEY = -1",1,True,True,1.86,8944,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q17,easy,boolean flag,How many bills are flagged as relevant to small businesses?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_BILL 
+WHERE IS_SMALL_BUSINESS_RELEVANT = TRUE",1,True,True,2.08,8956,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q18,medium,date dimension join,In which month of 2025 were the most rules published?,"SELECT d.MONTH_NAME
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_DATE d ON f.PUBLICATION_DATE_KEY = d.DATE_KEY
+WHERE d.YEAR = 2025
+GROUP BY d.MONTH_NAME
+ORDER BY COUNT(DISTINCT f.RULE_KEY) DESC
+LIMIT 1",1,True,True,4.86,8950,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q19,easy,measure filter,How many rules were issued jointly by more than one agency?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+WHERE f.agency_count > 1",1,True,True,2.35,8956,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q20,medium,date + agency,How many rules did the Environmental Protection Agency publish as primary agency in 2024?,"SELECT COUNT(DISTINCT f.rule_key) AS rule_count
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON f.PRIMARY_AGENCY_KEY = a.AGENCY_KEY
+WHERE a.AGENCY_NAME = 'Environmental Protection Agency' AND f.PUBLICATION_DATE_KEY BETWEEN 20240101 AND 20241231",1,True,True,5.49,8986,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q21,hard,unknown member (-1),How many food establishments are outside Boston's neighborhoods?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_ESTABLISHMENT 
+WHERE NEIGHBORHOOD_KEY = -1",1,True,True,2.18,8961,
+20261106_152438,ollama:qwen2.5-coder:7b,spider2,Q22,medium,dimension filter,How many students are enrolled at colleges located in Fenway?,"SELECT SUM(STUDENTS_NEARBY) AS TOTAL_STUDENTS
+FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE
+JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD ON FACT_NEIGHBORHOOD_PROFILE.NEIGHBORHOOD_KEY = DIM_NEIGHBORHOOD.NEIGHBORHOOD_KEY
+WHERE DIM_NEIGHBORHOOD.NEIGHBORHOOD_NAME = 'Fenway'",1,True,True,5.99,8958,
