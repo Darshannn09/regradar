@@ -1,3 +1,6 @@
+{% if target.name == 'prod' %}
+{{ config(post_hook="ALTER TABLE {{ this }} MODIFY COLUMN address SET MASKING POLICY REGRADAR_DB.GOVERNANCE.MASK_ADDRESS") }}
+{% endif %}
 -- Food establishments. Industry is mapped roughly: retail food -> 4451 (grocery), everything else -> 7225 (eating places)
 WITH f AS (
   SELECT

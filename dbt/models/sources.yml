@@ -19,3 +19,4 @@ sources:
       - name: RAW_MBTA_STATIONS
       - name: RAW_BUSINESS_PATTERNS
       - name: RAW_BOSTON_FOOD_LICENSES
+      - name: RAW_REGS_COMMENTS
