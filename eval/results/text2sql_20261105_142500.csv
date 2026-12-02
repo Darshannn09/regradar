@@ -1,0 +1,34 @@
+run_id,model,condition,qid,difficulty,pattern,question,predicted_sql,attempts,executed,correct,latency_s,prompt_chars,error
+20261105_142500,ollama:qwen2.5-coder:7b,baseline,Q01,easy,dimension filter,How many final rules (not proposed rules) are in the warehouse?,"SELECT COUNT(RULE_KEY) AS FINAL_RULE_COUNT
+FROM REGRADAR_DB.GOLD.DIM_RULE
+WHERE ACTION = 'Final Rule'",1,True,False,3.52,3728,
+20261105_142500,ollama:qwen2.5-coder:7b,baseline,Q02,medium,date dimension join,How many proposed rules were published in 2025?,"SELECT COUNT(RULE_KEY) AS PROPOSED_RULES_PUBLISHED_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE
+WHERE YEAR(PUBLICATION_DATE_KEY) = 2025 AND ACTION = 'Proposed'",1,False,False,2.53,3712,000904 (42000): SQL compilation error: error line 3 at position 44
+20261105_142500,ollama:qwen2.5-coder:7b,baseline,Q03,medium,top-N by dimension,Which 5 agencies are the primary agency on the most rules?,"SELECT 
+    d.AGENCY_NAME,
+    COUNT(f.RULE_KEY) AS RULE_COUNT
+FROM 
+    REGRADAR_DB.GOLD.FACT_RULE f
+JOIN 
+    REGRADAR_DB.GOLD.DIM_AGENCY d ON f.PRIMARY_AGENCY_KEY = d.AGENCY_KEY
+GROUP BY 
+    d.AGENCY_NAME
+ORDER BY 
+    RULE_COUNT DESC
+LIMIT 5",1,True,True,3.82,3723,
+20261105_142500,ollama:qwen2.5-coder:7b,spider2,Q01,easy,dimension filter,How many final rules (not proposed rules) are in the warehouse?,"SELECT COUNT(*) 
+FROM REGRADAR_DB.GOLD.FACT_RULE 
+JOIN REGRADAR_DB.GOLD.DIM_RULE ON REGRADAR_DB.GOLD.FACT_RULE.RULE_KEY = REGRADAR_DB.GOLD.DIM_RULE.RULE_KEY 
+WHERE REGRADAR_DB.GOLD.DIM_RULE.DOCUMENT_TYPE = 'Rule'",1,True,True,7.46,8385,
+20261105_142500,ollama:qwen2.5-coder:7b,spider2,Q02,medium,date dimension join,How many proposed rules were published in 2025?,"SELECT COUNT(DISTINCT RULE_KEY) AS proposed_rules_published_in_2025
+FROM REGRADAR_DB.GOLD.FACT_RULE
+JOIN REGRADAR_DB.GOLD.DIM_RULE ON FACT_RULE.RULE_KEY = DIM_RULE.RULE_KEY
+WHERE DIM_RULE.DOCUMENT_TYPE = 'Proposed Rule'
+  AND EXTRACT(YEAR FROM TO_DATE(CAST(FACT_RULE.PUBLICATION_DATE_KEY AS VARCHAR), 'YYYYMMDD')) = 2025",3,False,False,13.63,26227,002028 (42601): SQL compilation error:
+20261105_142500,ollama:qwen2.5-coder:7b,spider2,Q03,medium,top-N by dimension,Which 5 agencies are the primary agency on the most rules?,"SELECT d.AGENCY_NAME, COUNT(DISTINCT f.RULE_KEY) AS RULE_COUNT
+FROM REGRADAR_DB.GOLD.FACT_RULE f
+JOIN REGRADAR_DB.GOLD.DIM_AGENCY d ON f.PRIMARY_AGENCY_KEY = d.AGENCY_KEY
+GROUP BY d.AGENCY_NAME
+ORDER BY RULE_COUNT DESC
+LIMIT 5",1,True,True,3.52,8380,
