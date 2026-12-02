@@ -1,0 +1,57 @@
+"""RegRadar Streamlit app: login + 6 screens.
+
+Run from the repo root:   streamlit run app/app.py
+"""
+import sys
+from pathlib import Path
+
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # so "import regradar_core" works
+import regradar_core as rr  # noqa: E402
+
+st.set_page_config(page_title="RegRadar", page_icon="📡", layout="wide")
+
+# ---------- session defaults ----------
+st.session_state.setdefault("user", None)
+st.session_state.setdefault("profile", None)
+st.session_state.setdefault("neighborhood", "Fenway")
+
+
+def login_page():
+    st.title("RegRadar")
+    st.caption("Regulation and location intelligence for Massachusetts small businesses")
+    with st.form("login"):
+        user = st.text_input("Snowflake username", placeholder="demo_owner")
+        st.text_input("Password or access token", type="password")
+        if st.form_submit_button("Sign in", type="primary"):
+            # Day 1: accept any name. Day 2: connect to Snowflake as this user so RBAC and masking apply.
+            st.session_state.user = user or "demo_owner"
+            st.rerun()
+
+
+def business_sidebar():
+    with st.sidebar:
+        st.markdown("### Your business")
+        text = st.text_input("What business?", value="cafe")
+        hood = st.selectbox("Where?", ["Fenway", "Jamaica Plain", "Back Bay", "Downtown", "South End"])
+        if st.button("Set profile", type="primary", use_container_width=True) or st.session_state.profile is None:
+            st.session_state.profile = rr.profile(text)
+            st.session_state.neighborhood = hood
+        p = st.session_state.profile
+        st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\nNAICS {p['naics_code']} · {p['naics_title']}")
+        st.caption(f"Signed in as {st.session_state.user}")
+
+
+if st.session_state.user is None:
+    st.navigation([st.Page(login_page, title="Sign in")]).run()
+else:
+    business_sidebar()
+    views = Path(__file__).parent / "views"
+    pages = [st.Page(views / "dashboard.py", title="Dashboard", icon="📊", default=True),
+             st.Page(views / "ask.py", title="Ask RegRadar", icon="💬"),
+             st.Page(views / "my_rules.py", title="My Rules", icon="📋"),
+             st.Page(views / "rule_diff.py", title="Rule-Diff Timeline", icon="🕒"),
+             st.Page(views / "location.py", title="Location Advisor", icon="📍"),
+             st.Page(views / "brief.py", title="Compliance Brief", icon="📄")]
+    st.navigation(pages).run()
