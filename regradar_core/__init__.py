@@ -1,0 +1,6 @@
+"""RegRadar service layer: the functions the app and the MCP server call.
+
+Every screen and tool imports from here, never from Snowflake directly, so the
+AI and data logic can change without touching the UI.
+"""
+from .api import ask, brief, comments, diff, location, match, profile, rules  # noqa: F401
