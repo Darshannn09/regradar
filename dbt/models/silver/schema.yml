@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: comments
+    description: One row per public comment on an open Regulations.gov document
+    columns:
+      - name: comment_id
+        tests: [unique, not_null]
+      - name: document_id
+        tests: [not_null]
