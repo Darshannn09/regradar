@@ -1,11 +1,13 @@
 """
 RegRadar daily pipeline
-Daily Fetch -> State & Reference Sync -> Bronze Load (+ validate) -> dbt Build & Test -> Enrichment
+Daily Fetch -> State & Reference Sync -> Bronze Load (+ validate) -> dbt Build & Test -> Enrichment -> Run log
 
 - Runs every day at 06:00, two retries per task, five minutes apart.
 - validate_federal_register checks the downloaded files before they are loaded.
 - validate_bronze stops the whole run if any bronze table is empty.
 - dbt build runs every model AND every test; a failing test stops the run before bad data spreads.
+- Enrichment downloads comments and bill texts, loads them, and rebuilds SILVER.COMMENTS.
+- Every run ends by writing success/failed to APP.PIPELINE_RUNS (shown on the app's Dashboard).
 - notify_failure writes an alert line when a task has failed for good (after its retries).
 """
 import os
@@ -18,6 +20,8 @@ from airflow.providers.standard.operators.python import PythonOperator
 
 PROJECT = "/opt/airflow"                      # the repo folders are mounted here by docker-compose.yaml
 DBT_TARGET = os.getenv("DBT_TARGET", "dev")   # dev = DBT_DARSHAN_* schemas; set DBT_TARGET=prod when ready
+DBT = f"cd {PROJECT}/dbt && dbt"
+DBT_ARGS = f"--target {DBT_TARGET} --profiles-dir ."
 
 # Sources that change often (new rules, bills, versions every day)
 DAILY_SOURCES = [
@@ -30,15 +34,15 @@ DAILY_SOURCES = [
 
 # Sources that change rarely (reference and location data)
 REFERENCE_SOURCES = [
-    "05_load_naics.py",
-    "06_extract_ma_regulations.py",
+    # 05_load_naics.py and 06_extract_ma_regulations.py are one-time loads from files saved by hand
+    # (NAICS code file, mass.gov PDFs). Their bronze tables stay as they are; 30_load_bronze skips them
+    # when the files are not present. Run them manually if those files are ever updated.
     "08_fetch_colleges.py",
     "09_fetch_census_acs.py",
     "10_fetch_business_patterns.py",
     "11_fetch_mbta_stations.py",
     "12_fetch_analyze_boston.py",
 ]
-
 BRONZE_TABLES = [
     "RAW_FEDERAL_REGISTER", "RAW_REGULATIONS_GOV", "RAW_ECFR_VERSIONS", "RAW_ECFR", "RAW_CONGRESS",
     "RAW_MA_BILLS", "RAW_MA_REGULATIONS", "RAW_NAICS", "RAW_BOSTON_NEIGHBORHOODS", "RAW_CENSUS_ACS",
@@ -46,22 +50,26 @@ BRONZE_TABLES = [
 ]
 
 
-def run_script(name):
-    return f"cd {PROJECT} && python ingestion/{name}"
+def run_script(name, args=""):
+    return f"cd {PROJECT} && python ingestion/{name} {args}".strip()
 
 
 def task_name(script):
     return script.removesuffix(".py")
 
 
-def validate_bronze():
-    """Fail the run if any bronze table is empty, so nothing downstream is built from bad data."""
+def snowflake_connection():
     import snowflake.connector
-    con = snowflake.connector.connect(
+    return snowflake.connector.connect(
         account=os.environ["SNOWFLAKE_ACCOUNT"], user=os.environ["SNOWFLAKE_USER"],
         password=os.environ["SNOWFLAKE_PASSWORD"], role=os.environ["SNOWFLAKE_ROLE"],
         warehouse=os.environ["SNOWFLAKE_WAREHOUSE"], database=os.environ["SNOWFLAKE_DATABASE"],
     )
+
+
+def validate_bronze():
+    """Fail the run if any bronze table is empty, so nothing downstream is built from bad data."""
+    con = snowflake_connection()
     try:
         empty = []
         for table in BRONZE_TABLES:
@@ -71,6 +79,21 @@ def validate_bronze():
                 empty.append(table)
         if empty:
             raise ValueError(f"Empty bronze tables, stopping the run: {empty}")
+    finally:
+        con.close()
+
+
+def record_run(status, **context):
+    """Write one row per run to APP.PIPELINE_RUNS for the Dashboard's 'last pipeline run' tile."""
+    dag_run = context["dag_run"]
+    con = snowflake_connection()
+    try:
+        con.cursor().execute(
+            "INSERT INTO APP.PIPELINE_RUNS (run_id, dag_id, started_at, finished_at, status) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (context["run_id"], dag_run.dag_id, dag_run.start_date, datetime.now(timezone.utc), status),
+        )
+        print(f"Recorded run {context['run_id']} as {status}")
     finally:
         con.close()
 
@@ -94,7 +117,7 @@ default_args = {
 
 with DAG(
     dag_id="regradar_daily",
-    description="RegRadar: fetch -> bronze -> dbt (silver, gold, tests) -> enrichment",
+    description="RegRadar: fetch -> bronze -> dbt (silver, gold, tests) -> enrichment -> run log",
     start_date=datetime(2026, 11, 1),
     schedule="0 6 * * *",          # every day at 06:00
     catchup=False,
@@ -123,17 +146,32 @@ with DAG(
         validate_files >> load >> check
 
     with TaskGroup("dbt_build_test") as dbt_build_test:
-        BashOperator(
-            task_id="dbt_build",
-            bash_command=f"cd {PROJECT}/dbt && dbt build --target {DBT_TARGET} --profiles-dir .",
-        )
+        BashOperator(task_id="dbt_build", bash_command=f"{DBT} build {DBT_ARGS}")
 
     with TaskGroup("enrichment") as enrichment:
-        comments = BashOperator(task_id="fetch_comments", bash_command=run_script("13_regs_comments.py"),
-                                execution_timeout=timedelta(hours=12))
-        bill_text = BashOperator(task_id="fetch_bill_text", bash_command=run_script("14_congress_bill_text.py"),
-                                 execution_timeout=timedelta(hours=12))
+        fetch_comments = BashOperator(task_id="fetch_comments",
+                                      bash_command=run_script("13_regs_comments.py"),
+                                      execution_timeout=timedelta(hours=12))
+        load_comments = BashOperator(task_id="load_comments",
+                                     bash_command=run_script("16_load_enrichment.py", "--comments"))
+        build_comments = BashOperator(task_id="dbt_comments",
+                                      bash_command=f"{DBT} build --select comments {DBT_ARGS}")
+        fetch_comments >> load_comments >> build_comments
+
+        fetch_bill_text = BashOperator(task_id="fetch_bill_text",
+                                       bash_command=run_script("14_congress_bill_text.py"),
+                                       execution_timeout=timedelta(hours=12))
         bill_diffs = BashOperator(task_id="bill_diffs", bash_command=run_script("15_bill_diffs.py"))
-        bill_text >> bill_diffs
+        load_bill_diffs = BashOperator(task_id="load_bill_diffs",
+                                       bash_command=run_script("16_load_enrichment.py", "--bill-diffs"))
+        fetch_bill_text >> bill_diffs >> load_bill_diffs
+
+    record_success = PythonOperator(task_id="record_run_success", python_callable=record_run,
+                                    op_kwargs={"status": "success"}, trigger_rule="all_success",
+                                    retries=0)
+    record_failure = PythonOperator(task_id="record_run_failed", python_callable=record_run,
+                                    op_kwargs={"status": "failed"}, trigger_rule="one_failed",
+                                    retries=0)
 
     daily_fetch >> reference_sync >> bronze_load >> dbt_build_test >> enrichment
+    enrichment >> [record_success, record_failure]

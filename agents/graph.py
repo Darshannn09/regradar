@@ -340,7 +340,8 @@ def text_to_sql(state):
         preview = [dict(zip(r["columns"], row)) for row in r["rows"][:20]]
         answer = chat(f"""Question: {state['question']}
 Result from our Snowflake warehouse: {json.dumps(preview, default=str)}
-Answer the question in one or two plain sentences using ONLY these numbers. Do not round them.""")
+Answer the question in one or two plain sentences using ONLY these numbers. Do not round them.
+If this result does not actually answer the question (for example, it asks about the future), reply exactly: The data doesn't answer this.""")
     return {"sql": r["sql"], "columns": r["columns"], "rows": r["rows"], "error": r["error"],
             "attempts": r["attempts"], "answer": answer,
             "steps": _step(state, f"text-to-SQL: {r['attempts']} attempt(s), {len(r['rows'])} rows"
@@ -395,7 +396,9 @@ def verifier(state):
     if state.get("error"):
         reasons.append(state["error"])
     if route == "data" and not state.get("error"):
-        if not state.get("rows"):
+        if re.search(r"(?i)data doesn.t answer", answer):
+            reasons.append("the data doesn't answer the question")
+        elif not state.get("rows"):
             reasons.append("the query returned no rows")
         else:
             bad = unsupported_numbers(answer, state["rows"], state["question"])
