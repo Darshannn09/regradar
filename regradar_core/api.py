@@ -114,3 +114,109 @@ def brief(user_profile: dict, neighborhood: str) -> dict:
     return {"summary": f"Key rules, deadlines and location facts for a {user_profile.get('business_text', 'business')} in {neighborhood}.",
             "obligations": match(naics, limit=6), "deadlines": rules(naics),
             "location": location(user_profile.get("business_text", ""), [neighborhood, "Jamaica Plain"])}
+
+
+# ---------------------------------------------------------------------------
+# Real AI layer (Pranjal's code in regradar_core/ai and agents/).
+# These replace the fake versions above; the fakes stay available as
+# _fake_profile, _fake_match and _fake_ask.
+# ---------------------------------------------------------------------------
+_fake_profile, _fake_match, _fake_ask = profile, match, ask
+
+
+def profile(business_text: str) -> dict:
+    """Business text -> NAICS code, using embedding similarity."""
+    from regradar_core.ai.profile import profile as ai_profile
+    p = ai_profile(business_text)
+    return {**p, "business_text": business_text}
+
+
+def match(naics_code: str, text: str | None = None, limit: int = 20) -> list[dict]:
+    """Federal + Massachusetts rules, the same two searches as the agent's rule retriever."""
+    from regradar_core.ai.search import industry_title, match as ai_match
+    title = industry_title(naics_code) if naics_code else None
+    query = f"rules for {title} businesses: {text or ''}" if title else (text or "small business rules")
+    federal = [r for r in ai_match(naics_code=naics_code, text=query, limit=limit,
+                                   weights=(0.50, 0.15, 0.35) if naics_code else None)
+               if r.get("source_system") != "mass.gov"]
+    ma = [r for r in ai_match(text=query, limit=5, weights=(1.0, 0.0, 0.0), source="mass.gov")
+          if (r.get("vec_score") or 0) >= 0.20]
+    out = []
+    for r in federal[:max(limit - len(ma), 0)] + ma:
+        is_ma = r.get("source_system") == "mass.gov"
+        out.append({**r,
+                    "rule_key": r.get("rule_key") or r.get("document_number"),
+                    "citation": r.get("document_number"),
+                    "level": "MA" if is_ma else "Federal",
+                    "agency": r.get("agency") or r.get("jurisdiction")})
+    return sorted(out, key=lambda r: r.get("score") or 0, reverse=True)
+
+
+def ask(question: str, user_profile: dict | None = None, user_name: str = "app") -> dict:
+    """The LangGraph agent, reshaped for the Ask RegRadar screen."""
+    try:
+        from agents.graph import ask as ai_ask
+        r = ai_ask(question, profile=user_profile, user_name=user_name)
+    except Exception as e:  # show the problem in the chat instead of crashing the app
+        return {"answer": f"The AI layer couldn't answer: {e}", "route": "error", "sql": None,
+                "rows": [], "sources": [], "source_details": [], "confident": False,
+                "latency_s": 0.0, "steps": []}
+    details = r.get("sources") or []
+    r["source_details"] = details
+    r["sources"] = [" ".join(str(x) for x in (s.get("document_number"), s.get("title")) if x)
+                    if isinstance(s, dict) else str(s) for s in details]
+    if r.get("records"):
+        r["rows"] = r["records"]
+    return r
+
+
+
+# ---------------------------------------------------------------------------
+# Real location data (gold tables)
+# ---------------------------------------------------------------------------
+_fake_location = location
+_NEIGHBORHOODS = None
+
+
+def neighborhoods() -> list[str]:
+    """Every Boston neighborhood in the warehouse, for dropdowns."""
+    global _NEIGHBORHOODS
+    if _NEIGHBORHOODS is None:
+        from regradar_core.ai.db import query
+        rows = query("SELECT neighborhood_name FROM REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD "
+                     "WHERE neighborhood_key <> -1 ORDER BY neighborhood_name")
+        _NEIGHBORHOODS = [r["neighborhood_name"] for r in rows]
+    return _NEIGHBORHOODS
+
+
+def location(industry: str, neighborhoods: list[str]) -> list[dict]:
+    """Residents, students, transit and food-business competition per neighborhood (latest snapshot)."""
+    from regradar_core.ai.db import query
+    if not neighborhoods:
+        return []
+    params = {f"h{i}": h for i, h in enumerate(neighborhoods)}
+    rows = query(f"""
+        WITH latest AS (
+            SELECT * FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY neighborhood_key ORDER BY snapshot_date_key DESC) = 1)
+        SELECT n.neighborhood_name AS neighborhood,
+               COALESCE(p.residents, 0) AS residents,
+               COALESCE(p.students_nearby, 0) AS students,
+               COALESCE(p.transit_station_count, 0) AS stations,
+               COALESCE(p.food_establishment_count, 0) AS competitors,
+               p.median_household_income AS median_income
+        FROM REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD n
+        LEFT JOIN latest p ON p.neighborhood_key = n.neighborhood_key
+        WHERE n.neighborhood_name IN ({", ".join(f"%({k})s" for k in params)})""", params)
+    by_name = {r["neighborhood"]: r for r in rows}
+    out = []
+    for h in neighborhoods:  # keep the order the user picked
+        r = by_name.get(h)
+        if not r:
+            continue
+        res, comp = int(r["residents"] or 0), int(r["competitors"] or 0)
+        out.append({"neighborhood": h, "residents": res, "students": int(r["students"] or 0),
+                    "stations": int(r["stations"] or 0), "competitors": comp,
+                    "people_per_competitor": round(res / comp) if comp else None,
+                    "median_income": r["median_income"]})
+    return out
