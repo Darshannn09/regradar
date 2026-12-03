@@ -31,15 +31,25 @@ def login_page():
 
 
 def business_sidebar():
+    hoods = rr.neighborhoods()
     with st.sidebar:
         st.markdown("### Your business")
-        text = st.text_input("What business?", value="cafe")
-        hood = st.selectbox("Where?", ["Fenway", "Jamaica Plain", "Back Bay", "Downtown", "South End"])
-        if st.button("Set profile", type="primary", use_container_width=True) or st.session_state.profile is None:
-            st.session_state.profile = rr.profile(text)
+        with st.form("business_profile"):
+            text = st.text_input("What business?", value=st.session_state.get("business_text", "cafe"))
+            current = st.session_state.neighborhood
+            hood = st.selectbox("Where?", hoods, index=hoods.index(current) if current in hoods else 0)
+            submitted = st.form_submit_button("Set profile", type="primary", use_container_width=True)
+        if submitted or st.session_state.profile is None:
+            business = text.strip() or "cafe"
+            with st.spinner("Matching your business..."):
+                st.session_state.profile = {**rr.profile(business), "neighborhoods": [hood]}
+            st.session_state.business_text = business
             st.session_state.neighborhood = hood
         p = st.session_state.profile
-        st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\nNAICS {p['naics_code']} · {p['naics_title']}")
+        st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\n"
+                   f"NAICS {p['naics_code']} · {p['naics_title']}")
+        if (p.get("confidence") or 0) < 0.5:
+            st.caption("Low-confidence match. Try describing the business in a few more words.")
         st.caption(f"Signed in as {st.session_state.user}")
 
 
