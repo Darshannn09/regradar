@@ -147,6 +147,116 @@ python ingestion/30_load_bronze.py
 ---
 
 
+## 🤖 AI layer
+
+The AI layer turns RegRadar's gold star schema into a plain-English assistant. Data and search stay in Snowflake; text generation runs locally with **Ollama**, because Snowflake Cortex AI functions are blocked on our trial account.
+
+### How a question flows
+
+```mermaid
+flowchart LR
+    Q[Question] --> R{Router}
+    R -->|rules / deadlines / location / comments| P[Profile Matcher<br/>business → NAICS]
+    R -->|data| S[Text-to-SQL<br/>docs + samples + retry]
+    R -->|changes| D[Version Diff]
+    P --> RR[Rule Retriever<br/>hybrid search] --> E[Explainer<br/>cited answer]
+    P --> DT[Deadline Tracker]
+    P --> LA[Location Advisor]
+    P --> CA[Comment Analyst]
+    E & S & D & DT & LA & CA --> V{Verifier}
+    V -->|confident| A[Answer + SQL + sources]
+    V -->|not confident| N["I'm not sure" + reasons]
+```
+
+The router uses deterministic keyword rules first and falls back to the LLM only when no rule matches. Every answer goes through the **verifier**, which decides confidence from measurable signals (retrieval similarity, valid citations, numbers present in the SQL result, guarded SQL), not from the model's own judgment.
+
+### Components
+
+| Component | What it does | Code |
+|---|---|---|
+| Embeddings | 17,957 federal rules (title + abstract) and 197 chunks of the three Massachusetts regulations, embedded with `all-MiniLM-L6-v2` (384 dims) and stored as Snowflake `VECTOR` | `ai_jobs/40_embed_rules.py`, `AI.RULE_CHUNKS` |
+| Profile Matcher | Business description → NAICS code, matched against the Census 2022 NAICS Index File (everyday business terms) plus official titles | `ai_jobs/41_embed_naics.py`, `regradar_core/ai/profile.py` |
+| Hybrid search | `0.65 × vector similarity + 0.20 × keyword overlap + 0.15 × industry tag relevance`, ranked inside Snowflake with `VECTOR_COSINE_SIMILARITY`; when the industry is known, the industry tags weigh more, and the best Massachusetts rule is always included | `regradar_core/ai/search.py` |
+| Rule summaries | Plain-English summary + obligations for 482 rules (industry-tagged federal rules + the 3 Massachusetts regulations), precomputed with `qwen2.5:7b` | `ai_jobs/42_summarize_rules.py`, `AI.RULE_SUMMARIES` |
+| Agent | LangGraph graph behind `ask()`: router, profile matcher, specialists, verifier; every question is logged to `APP.CHAT_LOG` | `agents/graph.py` |
+| Text-to-SQL | `qwen2.5-coder:7b` with our schema documentation, real sample values, and an execution-feedback loop (Spider 2.0 techniques), plus guards against made-up answers | `agents/sql_tool.py`, `eval/schema_docs.md` |
+
+AI tables are keyed on natural keys (`DOCUMENT_NUMBER`, `NAICS_CODE`), not gold surrogate keys, because gold keys are regenerated on every full refresh. All AI jobs are incremental, so Airflow's enrichment step can run them daily.
+
+### Why these choices
+
+| Choice | Reason |
+|---|---|
+| Ollama + Qwen2.5 (local) | Cortex is blocked on our trial account; free, private, and the model is a setting (`REGRADAR_LLM_MODEL`, `REGRADAR_SQL_MODEL`) |
+| `all-MiniLM-L6-v2` | Small, fast on a laptop, good general-purpose sentence embeddings |
+| Search inside Snowflake (`VECTOR`) | Keeps data and retrieval in the warehouse; the `VECTOR` type works on the trial account |
+| Hybrid search | Vectors capture meaning, keywords catch exact terms (OSHA, silica), industry tags reuse our Kimball bridge table |
+| Precomputed summaries | A 7B model takes seconds per rule, so summaries run once offline and the app reads them instantly |
+| Confidence from the verifier, not the model | Small models either over-refuse or answer without sources; measurable checks are more reliable |
+
+### Evaluation
+
+**1. Text-to-SQL (22 questions on the gold schema, `qwen2.5-coder:7b`, execution accuracy)**
+
+| Condition | Accuracy |
+|---|---|
+| Baseline: table and column names only | 40.9% |
+| + schema documentation v1 + sample values + feedback loop | 72.7% |
+| + documentation v2 (rules written after analyzing failures) | 90.9% |
+
+Documentation v2 was written after studying failures on these same questions, so 90.9% is optimistic; a fresh question set is the next step.
+
+**2. Rule search (15 queries, 303 judged results)**
+
+| Method | Precision@10 | Hit@3 |
+|---|---|---|
+| Keyword only | 31.3% | 60.0% |
+| Vector only | 42.0% | 100.0% |
+| **Hybrid (ours)** | **51.3%** | 86.7% |
+
+Relevance labels were pre-filled by a heuristic, reviewed with an AI assistant against a written criterion, and spot-checked by a team member; only results returned by at least one method were judged (pooling).
+
+**3. Agent (15 questions, run `20261130_205419`)**
+
+| Measure | Result |
+|---|---|
+| Routing accuracy | 15/15 (100%) |
+| Data questions (execution accuracy vs. gold SQL) | 5/5 |
+| Rules questions (relevant, cited sources) | 4/4 |
+| Grounded answers | 10/11 (90.9%) |
+| Honest abstention | 1/2 (the failure is fixed; see below) |
+| Median latency | 24.6 s (local 7B model on a laptop) |
+
+Four questions (deadlines, location, changes, comments) depend on service functions that were not yet available at test time and will be re-tested.
+
+### Problems we found and fixed
+
+| Problem | Fix |
+|---|---|
+| "cafe" matched **CAFE** (Corporate Average Fuel Economy) car rules | Search by the detected industry instead of the ambiguous word |
+| A forced industry guess ("World Cup" → Sports Teams) made the agent overconfident | Trust the industry only when the user names a business or the match is confident |
+| The model hedged ("sources don't answer") or answered without citations | Confidence decided by the verifier; uncited answers are rebuilt from the sources |
+| Massachusetts rules never ranked (no keyword or industry signals) | Search Massachusetts chunks separately and always include the best match |
+| The agent invented "minimum wage in 2035 will be $15" with `SELECT 15.00 …` | Reject SQL that reads no table **or** selects only constants; the answer step may say the data doesn't answer |
+
+The last one is the clearest lesson: a guard that only checked the *form* of the query (`FROM` a project table) was bypassed with `SELECT 15.00 … FROM DIM_DATE`; the working guard checks what the query *computes*.
+
+### Run it
+
+```bash
+ollama pull qwen2.5:7b && ollama pull qwen2.5-coder:7b
+python ai_jobs/40_embed_rules.py          # rule embeddings (incremental)
+python ai_jobs/41_embed_naics.py          # NAICS index (needs data/naics/2022_NAICS_Index_File.xlsx)
+python ai_jobs/42_summarize_rules.py      # rule summaries (incremental, ~1 h first run)
+python -m agents.graph "I want to open a cafe in Fenway. Which rules apply to me?"
+python eval/search_eval.py --export       # then label, then --score
+python eval/agent_eval.py
+```
+
+Requires `.env` with Snowflake settings (`SNOWFLAKE_ROLE=REGRADAR_DEV`; use a programmatic access token as the password for scripts) and the Ollama app running. Answers are general information from public sources, not legal advice.
+
+---
+
 ## 📄 License and data attribution
 
 Code is released under the MIT License. Data comes from U.S. federal and Massachusetts government sources. Massachusetts bill data (when added) comes from LegiScan, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
