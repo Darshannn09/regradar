@@ -37,10 +37,37 @@ def _plain(v):
     return v
 
 
+LITERAL = re.compile(r"""(?is)^\s*(?:-?\d+(?:\.\d+)?|'[^']*'|null|true|false)\s*(?:(?:as\s+)?"?[a-z_][\w$]*"?)?\s*$""")
+
+
+def _split_top(select_list):
+    parts, depth, cur = [], 0, ""
+    for ch in select_list:
+        depth += (ch == "(") - (ch == ")")
+        if ch == "," and depth == 0:
+            parts.append(cur); cur = ""
+        else:
+            cur += ch
+    return parts + [cur]
+
+
+def _constant_only(sql):
+    """True if a SELECT list holds only typed-in constants, e.g. SELECT 15.00 AS wage FROM ..."""
+    for m in re.finditer(r"(?is)\bselect\s+(?:distinct\s+)?(.*?)\s+from\b", sql):
+        items = [x for x in _split_top(m.group(1)) if x.strip()]
+        if items and all(LITERAL.match(x) for x in items):
+            return True
+    return False
+
+
 def run_select(cur, sql, max_rows=200):
     """Run one read-only query. Returns (columns, rows, error)."""
     if not sql or not re.match(r"^\s*(SELECT|WITH)\b", sql, re.I):
         return [], [], "Only SELECT queries are allowed."
+    if not re.search(r"\bFROM\s+REGRADAR_DB\.", sql, re.I):
+        return [], [], "The query must read from a REGRADAR_DB table; do not answer with constants."
+    if _constant_only(sql):
+        return [], [], "The query selects only constants typed into the SQL; select real columns or aggregates from the tables."
     try:
         cur.execute(sql, timeout=60)
         cols = [d[0] for d in cur.description]
