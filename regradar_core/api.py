@@ -573,3 +573,48 @@ def match(naics_code: str, text: str | None = None, limit: int = 20) -> list[dic
             if not r.get("url"):
                 r["url"] = "https://www.mass.gov/search?q=" + _quote(cit)
     return rows
+
+
+# ------------------------------------------------------------------ Saved profiles + saved rules (APP schema)
+def save_profile(user_name: str, profile: dict, neighborhood: str) -> None:
+    from regradar_core.ai.db import query
+    query("INSERT INTO REGRADAR_DB.APP.USER_PROFILES (USER_NAME, BUSINESS_TEXT, NAICS_CODE, NEIGHBORHOOD, CREATED_AT) "
+          "VALUES (%(u)s, %(b)s, %(n)s, %(h)s, CURRENT_TIMESTAMP())",
+          {"u": user_name, "b": profile.get("business_text"), "n": profile.get("naics_code"), "h": neighborhood})
+
+
+def latest_profile(user_name: str) -> dict | None:
+    from regradar_core.ai.db import query
+    rows = query("SELECT business_text, naics_code, neighborhood FROM REGRADAR_DB.APP.USER_PROFILES "
+                 "WHERE user_name = %(u)s ORDER BY created_at DESC LIMIT 1", {"u": user_name})
+    return rows[0] if rows else None
+
+
+def save_rule(user_name: str, rule_key: str) -> None:
+    from regradar_core.ai.db import query
+    query("""MERGE INTO REGRADAR_DB.APP.SAVED_RULES t
+             USING (SELECT %(u)s AS user_name, %(k)s AS rule_key) s
+             ON t.user_name = s.user_name AND t.rule_key = s.rule_key
+             WHEN NOT MATCHED THEN INSERT (user_name, rule_key, saved_at)
+                                   VALUES (s.user_name, s.rule_key, CURRENT_TIMESTAMP())""",
+          {"u": user_name, "k": rule_key})
+
+
+def unsave_rule(user_name: str, rule_key: str) -> None:
+    from regradar_core.ai.db import query
+    query("DELETE FROM REGRADAR_DB.APP.SAVED_RULES WHERE user_name = %(u)s AND rule_key = %(k)s",
+          {"u": user_name, "k": rule_key})
+
+
+def saved_rules(user_name: str) -> list[dict]:
+    from regradar_core.ai.db import query
+    rows = query("""SELECT s.rule_key AS citation, ANY_VALUE(r.title) AS title, ANY_VALUE(r.html_url) AS url,
+                           MAX(s.saved_at) AS saved_at
+                    FROM REGRADAR_DB.APP.SAVED_RULES s
+                    LEFT JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.document_number = s.rule_key
+                    WHERE s.user_name = %(u)s GROUP BY 1 ORDER BY saved_at DESC""", {"u": user_name})
+    out = []
+    for r in rows:
+        url = r["url"] or ("https://www.mass.gov/search?q=" + _quote(r["citation"]) if "CMR" in (r["citation"] or "") else "")
+        out.append({"citation": r["citation"], "title": r["title"] or "", "url": url, "saved_at": str(r["saved_at"])[:16]})
+    return out

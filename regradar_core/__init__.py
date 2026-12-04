@@ -7,3 +7,4 @@ from .api import ask, brief, comments, diff, location, match, profile, rules  # 
 from .api import neighborhoods, location  # noqa: E402,F401
 from .api import cfr_parts, diff  # noqa: E402,F401
 from .api import pipeline_status  # noqa: E402,F401
+from .api import save_profile, latest_profile, save_rule, unsave_rule, saved_rules  # noqa: E402,F401

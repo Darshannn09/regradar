@@ -27,6 +27,13 @@ def login_page():
         if st.form_submit_button("Sign in", type="primary"):
             # Day 1: accept any name. Day 2: connect to Snowflake as this user so RBAC and masking apply.
             st.session_state.user = user or "demo_owner"
+            try:  # bring back this user's last saved profile
+                last = rr.latest_profile(st.session_state.user)
+            except Exception:  # noqa: BLE001
+                last = None
+            if last:
+                st.session_state.business_text = last["business_text"]
+                st.session_state.neighborhood = last["neighborhood"]
             st.rerun()
 
 
@@ -46,6 +53,11 @@ def business_sidebar():
             st.session_state.business_text = business
             st.session_state.neighborhood = hood
             st.session_state.pop("industry_choice", None)
+            if submitted:
+                try:
+                    rr.save_profile(st.session_state.user, st.session_state.profile, hood)
+                except Exception as e:  # noqa: BLE001
+                    st.caption(f"(Profile not saved: {e})")
         p = st.session_state.profile
         cands = p.get("candidates") or []
         if len(cands) > 1:
