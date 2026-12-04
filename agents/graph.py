@@ -171,7 +171,7 @@ def rule_retriever(state):
     federal = [r for r in ranked if r.get("source_system") != "mass.gov"][:7]
     rules = federal[:5] + ma[:1] + federal[5:7]
     best = rules[0]["score"] if rules else 0
-    return {"rules": rules, "steps": _step(state, f"rule retriever: {len(rules)} rules, {len(ma[:1])} from Massachusetts (best score {best})")}
+    return {"rules": rules, "steps": _step(state, f"rule retriever: {len(rules)} rules, {len(ma[:1])} from Massachusetts (best score {best}, best similarity {max([r.get('vec_score') or 0 for r in rules] or [0]):.2f})")}
 
 
 def summaries_for(doc_numbers):
@@ -227,6 +227,7 @@ Answer the question using ONLY the numbered sources below.
 - Cite every claim with its source number in brackets, like [2].
 - Write one bullet per source: what it is and what it could mean for this business, ending with its citation like [2].
 - If a source probably targets other businesses (for example food manufacturers), say so in its bullet.
+- If a rule applies only under a condition (for example, only stores that accept SNAP, or only chains with 20+ locations), state that condition instead of saying the business must comply.
 - Point out Massachusetts rules and open comment deadlines when the sources include them.
 - One intro sentence, then the bullets. Plain English, no legal jargon.
 
