@@ -1,14 +1,20 @@
-"""The 8 RegRadar service functions (the contract agreed by the team).
+"""RegRadar service layer: the functions every screen, the agent and the MCP server call.
 
-Day 1: every function returns realistic FAKE data, so the app can be built now.
-Days 2-3: each owner replaces the body of their function with the real logic,
-keeping the same name, arguments and return shape.
+How this file is organised: the team contract (Day 1) defined each function with fake data;
+real versions were added further down as each data source came online. Python uses the LAST
+definition of a name, so the live version of each function is the one lowest in the file.
+The earlier versions are kept as _fake_* / *_v1 / *_v2 for testing and as a record of the build.
 
-    profile, match, ask        -> Pranjal (AI)
-    rules, diff, comments,
-    location, brief            -> Shreya (SQL + assembly)
-
-Set REGRADAR_FAKE=0 in .env to switch a function to its real version once it exists.
+Live functions and their data
+    profile(text)            business text -> NAICS code + top-3 candidates  (AI.NAICS_INDEX_EMB, Pranjal)
+    match(naics, text)       federal + MA rules, hybrid search + MA agency    (AI.RULE_CHUNKS, SILVER.MA_REGULATIONS)
+    ask(question, profile)   LangGraph agent: route, SQL, answer, sources     (agents/graph.py, Pranjal)
+    rules(naics, days)       upcoming deadlines: industry tags + search + sector keywords  (GOLD.FACT_RULE)
+    location(industry, hoods) residents, students, transit, food businesses   (GOLD.FACT_NEIGHBORHOOD_PROFILE)
+    neighborhoods()          the 26 Boston neighborhoods                       (GOLD.DIM_NEIGHBORHOOD)
+    cfr_parts(naics), diff(citation)  eCFR change history per regulation      (GOLD.FACT_CFR_CHANGE)
+    pipeline_status()        latest Airflow run                                (APP.PIPELINE_RUNS)
+    brief(profile, hood)     one-page compliance brief built from the above
 """
 import os
 import time
@@ -522,3 +528,48 @@ def pipeline_status() -> dict | None:
                 "ago": ago, "took": took, "run_id": r["run_id"], "dag_id": r["dag_id"]}
 
     return {"last": info(last[0]), "last_success": info(ok[0]) if ok else None}
+
+
+# ------------------------------------------------------------------ MA rules: agency + link from SILVER.MA_REGULATIONS
+import re as _re
+from urllib.parse import quote as _quote
+
+_MA_INFO = None
+_MA_FALLBACK = {"105 CMR 590": "Department of Public Health",
+                "454 CMR 27": "Department of Labor Standards",
+                "940 CMR 33": "Office of the Attorney General"}
+
+
+def _ma_info() -> dict:
+    """Citation -> agency, read from the header of each regulation's full text."""
+    global _MA_INFO
+    if _MA_INFO is None:
+        from regradar_core.ai.db import query
+        _MA_INFO = {}
+        try:
+            for r in query("SELECT citation, LEFT(full_text, 300) AS head FROM REGRADAR_DB.SILVER.MA_REGULATIONS"):
+                m = _re.search(r"CMR:\s*(.+?)(?:\s{2,}|\d)", r["head"] or "")
+                if m:
+                    words = m.group(1).strip().title().split()
+                    small = {"Of", "The", "And", "For"}
+                    _MA_INFO[r["citation"]] = " ".join(w.lower() if i and w in small else w
+                                                       for i, w in enumerate(words))
+        except Exception as e:  # noqa: BLE001
+            print(f"(MA agency lookup skipped: {e})")
+    return _MA_INFO
+
+
+_match_v2 = match
+
+
+def match(naics_code: str, text: str | None = None, limit: int = 20) -> list[dict]:
+    """Same search, with Massachusetts agency names and a mass.gov link filled in."""
+    rows = _match_v2(naics_code, text, limit)
+    info = _ma_info()
+    for r in rows:
+        if r.get("level") == "MA":
+            cit = r.get("citation") or ""
+            r["agency"] = info.get(cit) or _MA_FALLBACK.get(cit) or r.get("agency")
+            if not r.get("url"):
+                r["url"] = "https://www.mass.gov/search?q=" + _quote(cit)
+    return rows
