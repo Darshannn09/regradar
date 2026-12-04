@@ -70,6 +70,9 @@ def business_sidebar():
                 st.session_state.profile = p
         st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\n"
                    f"NAICS {p['naics_code']} · {p['naics_title']}")
+        if (p.get("confidence") or 0) < 0.6:
+            st.warning("Weak industry match. If none of the options fit, describe the business "
+                       "with more common words (e.g. 'tea cafe' instead of 'matcha shop').")
         st.caption(f"Signed in as {st.session_state.user}")
 
 
