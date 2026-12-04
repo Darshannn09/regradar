@@ -247,6 +247,20 @@ The Streamlit app never queries Snowflake directly. Every screen, the agent and 
 
 ---
 
+## 🔌 MCP server
+
+`mcp/regradar_server.py` exposes RegRadar to Claude Desktop and any other MCP client, using the same `regradar_core` functions as the app:
+`find_rules`, `upcoming_deadlines`, `compare_neighborhoods`, `list_neighborhoods`, `regulation_history`, `ask_regradar`.
+
+Add it to Claude Desktop's `claude_desktop_config.json`:
+```json
+{"mcpServers": {"regradar": {"command": "/path/to/regradar/venv/bin/python",
+                             "args": ["/path/to/regradar/mcp/regradar_server.py"]}}}
+```
+Then ask Claude: *"Using RegRadar, which deadlines in the next 60 days affect a chocolate shop?"*
+
+---
+
 ## 🛠️ Tech stack
 
 | Area | Tools |
@@ -257,6 +271,7 @@ The Streamlit app never queries Snowflake directly. Every screen, the agent and 
 | Modeling | dbt (silver and gold models + tests), Kimball star schema, Navicat (diagram) |
 | AI | `sentence-transformers` (embeddings), Ollama + Qwen2.5 7B (LLM, text-to-SQL), LangGraph (agent) |
 | App | Streamlit (runs locally, because the app calls the local Ollama model) |
+| Integrations | MCP server (FastMCP, `mcp<2`) for Claude Desktop |
 | Team | GitHub pull-request workflow (branch per task, review before merge) |
 
 ---
@@ -341,7 +356,7 @@ python eval/agent_eval.py
 | Few rules have **upcoming** deadlines in the data window | Daily pipeline runs keep adding new proposed rules |
 | The app signs in with **any name** and uses one service connection | Per-user Snowflake login, so RBAC and masking apply inside the app too |
 | Answers take **15–25 s** with a local 7B model | Snowflake Cortex or a hosted model when available |
-| The app runs locally | Streamlit in Snowflake for the data-only screens; an MCP server so assistants like Claude Desktop can call `regradar_core`; GitHub Actions CI |
+| The app runs locally | Streamlit in Snowflake for the data-only screens; GitHub Actions CI; Docker image for the MCP server |
 
 ---
 
