@@ -618,3 +618,34 @@ def saved_rules(user_name: str) -> list[dict]:
         url = r["url"] or ("https://www.mass.gov/search?q=" + _quote(r["citation"]) if "CMR" in (r["citation"] or "") else "")
         out.append({"citation": r["citation"], "title": r["title"] or "", "url": url, "saved_at": str(r["saved_at"])[:16]})
     return out
+
+
+# ------------------------------------------------------------------ Speed: cache read-only lookups
+import functools as _ft
+
+_profile_live, _match_live, _location_live = profile, match, location
+_cfr_parts_live, _diff_live = cfr_parts, diff
+
+
+@_ft.lru_cache(maxsize=256)
+def _profile_c(text): return _profile_live(text)
+@_ft.lru_cache(maxsize=256)
+def _match_c(naics, text, limit): return _match_live(naics, text, limit)
+@_ft.lru_cache(maxsize=256)
+def _location_c(industry, hoods): return _location_live(industry, list(hoods))
+@_ft.lru_cache(maxsize=128)
+def _cfr_parts_c(naics, limit): return _cfr_parts_live(naics, limit)
+@_ft.lru_cache(maxsize=128)
+def _diff_c(citation): return _diff_live(citation)
+
+
+def profile(business_text: str) -> dict:
+    return dict(_profile_c(business_text))
+def match(naics_code: str, text: str | None = None, limit: int = 20) -> list[dict]:
+    return [dict(r) for r in _match_c(naics_code, text, limit)]
+def location(industry: str, neighborhoods: list[str]) -> list[dict]:
+    return [dict(r) for r in _location_c(industry, tuple(neighborhoods or []))]
+def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
+    return [dict(r) for r in _cfr_parts_c(naics_code, limit)]
+def diff(cfr_citation_or_bill_id: str) -> dict:
+    return dict(_diff_c(cfr_citation_or_bill_id))
