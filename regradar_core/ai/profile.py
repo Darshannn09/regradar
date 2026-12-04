@@ -24,7 +24,7 @@ from .llm import chat_json
 BUSINESS_RE = re.compile(
     r"\b(?:open|opening|run|running|own|owning|start|starting|operate|operating|have)\s+"
     r"(?:a|an|my|our)?\s*([a-z][a-z \-&']{2,60}?)"
-    r"(?=\s+(?:in|at|near|on|for|which|that|and|business)\b|[,.?!]|$)")
+    r"(?=\s+(?:in|at|near|on|for|from|out|with|using|by|which|that|and|business)\b|[,.?!]|$)")
 
 FOOD_SERVICE_CUES = re.compile(r"\b(cafe|café|coffee shop|restaurant|diner|bar|food truck)\b", re.I)
 MAKER_CUES = re.compile(r"\b(factory|manufactur\w*|make|making|produce|producing|plant|wholesale)\b", re.I)
