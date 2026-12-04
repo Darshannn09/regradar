@@ -107,6 +107,7 @@ if q:
         r = where_answer()
     else:
         with st.spinner("Thinking… (local model, about 10–20 s)"):
-            r = rr.ask(q, p, st.session_state.user)
+            agent_profile = p if (p.get("confidence") or 0) >= 0.6 else {"neighborhoods": [hood]}
+            r = rr.ask(q, agent_profile, st.session_state.user)
     st.session_state.chat.append({"q": q, "r": r})
     st.rerun()
