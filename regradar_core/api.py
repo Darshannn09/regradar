@@ -220,3 +220,158 @@ def location(industry: str, neighborhoods: list[str]) -> list[dict]:
                     "people_per_competitor": round(res / comp) if comp else None,
                     "median_income": r["median_income"]})
     return out
+
+
+# ------------------------------------------------------------------ Real deadlines
+_fake_rules = rules
+
+_DEADLINES_SQL = """
+WITH d AS (
+  SELECT f.rule_key, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT title, deadline_type, date, agency, url FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE) {extra}
+ORDER BY date LIMIT 50"""
+
+_SECTOR_FILTER = """AND rule_key IN (SELECT bi.rule_key
+  FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE LEFT(i.naics_code, 3) = LEFT(%(naics)s, 3))"""
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming comment deadlines and effective dates, for the business's sector if any."""
+    from regradar_core.ai.db import query
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    rows = query(_DEADLINES_SQL.format(extra=_SECTOR_FILTER), params) if naics_code else []
+    if not rows:
+        rows = query(_DEADLINES_SQL.format(extra=""), params)
+    return [{"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+             "agency": r["agency"] or "", "url": r["url"] or ""} for r in rows]
+
+
+# ------------------------------------------------------------------ Relevant deadlines (v2)
+_RELEVANT_SQL = """
+WITH tagged AS (
+  SELECT bi.rule_key FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE i.naics_code IN (LEFT(%(naics)s, 3), LEFT(%(naics)s, 2))
+     OR (i.naics_code = '44-45' AND LEFT(%(naics)s, 2) IN ('44', '45'))),
+d AS (
+  SELECT f.rule_key, r.document_number, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.document_number, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT title, deadline_type, date, agency, url,
+       IFF(rule_key IN (SELECT rule_key FROM tagged), 'Industry tag', 'Matched your business') AS why
+FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE)
+  AND (rule_key IN (SELECT rule_key FROM tagged) {docs})
+ORDER BY date LIMIT 50"""
+
+_RULES_CACHE = {}
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming deadlines that matter to this business: industry-tagged rules + rules search ranks as relevant."""
+    from regradar_core.ai.db import query
+    key = (naics_code, int(days))
+    if key in _RULES_CACHE:
+        return _RULES_CACHE[key]
+    docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    params.update({f"d{i}": d for i, d in enumerate(docs)})
+    doc_filter = ("OR document_number IN (" + ", ".join(f"%(d{i})s" for i in range(len(docs))) + ")") if docs else ""
+    rows = query(_RELEVANT_SQL.format(docs=doc_filter), params)
+    out = [{"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+            "agency": r["agency"] or "", "url": r["url"] or "", "why": r["why"]} for r in rows]
+    _RULES_CACHE[key] = out
+    return out
+
+
+# ------------------------------------------------------------------ Relevant deadlines (v3: tags + search + topic keywords)
+_FOOD_WORDS = ["food", "sodium", "salt", "additive", "labeling", "nutrition", "menu", "restaurant", "sanitation"]
+_RETAIL_WORDS = ["retail", "consumer", "product safety"]
+_EMPLOYER_WORDS = ["minimum wage", "overtime", "workplace safety", "small business"]
+
+
+def _topic_words(naics_code: str) -> list[str]:
+    c = str(naics_code or "")
+    words = list(_EMPLOYER_WORDS)
+    if c[:3] in ("311", "312", "445", "722"):
+        words += _FOOD_WORDS
+    if c[:2] in ("44", "45"):
+        words += _RETAIL_WORDS
+    return words
+
+
+_V3_SQL = """
+WITH tagged AS (
+  SELECT bi.rule_key FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE i.naics_code IN (LEFT(%(naics)s, 3), LEFT(%(naics)s, 2))
+     OR (i.naics_code = '44-45' AND LEFT(%(naics)s, 2) IN ('44', '45'))),
+d AS (
+  SELECT f.rule_key, r.document_number, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.document_number, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT document_number, title, deadline_type, date, agency, url,
+       rule_key IN (SELECT rule_key FROM tagged) AS is_tagged
+FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE)
+  AND (rule_key IN (SELECT rule_key FROM tagged) {docs} {words})
+ORDER BY date LIMIT 50"""
+
+_RULES_CACHE = {}
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming deadlines for this business: industry tags + search matches + sector topic keywords."""
+    from regradar_core.ai.db import query
+    key = (naics_code, int(days))
+    if key in _RULES_CACHE:
+        return _RULES_CACHE[key]
+    docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+    words = _topic_words(naics_code)
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    params.update({f"d{i}": d for i, d in enumerate(docs)})
+    params.update({f"w{i}": f"%{w}%" for i, w in enumerate(words)})
+    doc_sql = ("OR document_number IN (" + ", ".join(f"%(d{i})s" for i in range(len(docs))) + ")") if docs else ""
+    word_sql = "OR title ILIKE ANY (" + ", ".join(f"%(w{i})s" for i in range(len(words))) + ")"
+    rows = query(_V3_SQL.format(docs=doc_sql, words=word_sql), params)
+    doc_set = set(docs)
+    out = []
+    for r in rows:
+        why = ("Industry tag" if r["is_tagged"] else
+               "Search match" if r["document_number"] in doc_set else "Topic keyword")
+        out.append({"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+                    "agency": r["agency"] or "", "url": r["url"] or "", "why": why})
+    _RULES_CACHE[key] = out
+    return out
