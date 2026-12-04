@@ -220,3 +220,305 @@ def location(industry: str, neighborhoods: list[str]) -> list[dict]:
                     "people_per_competitor": round(res / comp) if comp else None,
                     "median_income": r["median_income"]})
     return out
+
+
+# ------------------------------------------------------------------ Real deadlines
+_fake_rules = rules
+
+_DEADLINES_SQL = """
+WITH d AS (
+  SELECT f.rule_key, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT title, deadline_type, date, agency, url FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE) {extra}
+ORDER BY date LIMIT 50"""
+
+_SECTOR_FILTER = """AND rule_key IN (SELECT bi.rule_key
+  FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE LEFT(i.naics_code, 3) = LEFT(%(naics)s, 3))"""
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming comment deadlines and effective dates, for the business's sector if any."""
+    from regradar_core.ai.db import query
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    rows = query(_DEADLINES_SQL.format(extra=_SECTOR_FILTER), params) if naics_code else []
+    if not rows:
+        rows = query(_DEADLINES_SQL.format(extra=""), params)
+    return [{"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+             "agency": r["agency"] or "", "url": r["url"] or ""} for r in rows]
+
+
+# ------------------------------------------------------------------ Relevant deadlines (v2)
+_RELEVANT_SQL = """
+WITH tagged AS (
+  SELECT bi.rule_key FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE i.naics_code IN (LEFT(%(naics)s, 3), LEFT(%(naics)s, 2))
+     OR (i.naics_code = '44-45' AND LEFT(%(naics)s, 2) IN ('44', '45'))),
+d AS (
+  SELECT f.rule_key, r.document_number, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.document_number, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT title, deadline_type, date, agency, url,
+       IFF(rule_key IN (SELECT rule_key FROM tagged), 'Industry tag', 'Matched your business') AS why
+FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE)
+  AND (rule_key IN (SELECT rule_key FROM tagged) {docs})
+ORDER BY date LIMIT 50"""
+
+_RULES_CACHE = {}
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming deadlines that matter to this business: industry-tagged rules + rules search ranks as relevant."""
+    from regradar_core.ai.db import query
+    key = (naics_code, int(days))
+    if key in _RULES_CACHE:
+        return _RULES_CACHE[key]
+    docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    params.update({f"d{i}": d for i, d in enumerate(docs)})
+    doc_filter = ("OR document_number IN (" + ", ".join(f"%(d{i})s" for i in range(len(docs))) + ")") if docs else ""
+    rows = query(_RELEVANT_SQL.format(docs=doc_filter), params)
+    out = [{"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+            "agency": r["agency"] or "", "url": r["url"] or "", "why": r["why"]} for r in rows]
+    _RULES_CACHE[key] = out
+    return out
+
+
+# ------------------------------------------------------------------ Relevant deadlines (v3: tags + search + topic keywords)
+_FOOD_WORDS = ["food", "sodium", "salt", "additive", "labeling", "nutrition", "menu", "restaurant", "sanitation"]
+_RETAIL_WORDS = ["retail", "consumer", "product safety"]
+_EMPLOYER_WORDS = ["minimum wage", "overtime", "workplace safety", "small business"]
+
+
+def _topic_words(naics_code: str) -> list[str]:
+    c = str(naics_code or "")
+    words = list(_EMPLOYER_WORDS)
+    if c[:3] in ("311", "312", "445", "722"):
+        words += _FOOD_WORDS
+    if c[:2] in ("44", "45"):
+        words += _RETAIL_WORDS
+    return words
+
+
+_V3_SQL = """
+WITH tagged AS (
+  SELECT bi.rule_key FROM REGRADAR_DB.GOLD.BRIDGE_RULE_INDUSTRY bi
+  JOIN REGRADAR_DB.GOLD.DIM_INDUSTRY i ON i.industry_key = bi.industry_key
+  WHERE i.naics_code IN (LEFT(%(naics)s, 3), LEFT(%(naics)s, 2))
+     OR (i.naics_code = '44-45' AND LEFT(%(naics)s, 2) IN ('44', '45'))),
+d AS (
+  SELECT f.rule_key, r.document_number, r.title, r.html_url AS url, a.agency_name AS agency,
+         'Comment deadline' AS deadline_type, dd.full_date AS date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.comment_end_date_key
+  UNION ALL
+  SELECT f.rule_key, r.document_number, r.title, r.html_url, a.agency_name, 'Takes effect', dd.full_date
+  FROM REGRADAR_DB.GOLD.FACT_RULE f
+  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = f.rule_key
+  LEFT JOIN REGRADAR_DB.GOLD.DIM_AGENCY a ON a.agency_key = f.primary_agency_key
+  JOIN REGRADAR_DB.GOLD.DIM_DATE dd ON dd.date_key = f.effective_date_key)
+SELECT DISTINCT document_number, title, deadline_type, date, agency, url,
+       rule_key IN (SELECT rule_key FROM tagged) AS is_tagged
+FROM d
+WHERE date BETWEEN CURRENT_DATE AND DATEADD(day, %(days)s, CURRENT_DATE)
+  AND (rule_key IN (SELECT rule_key FROM tagged) {docs} {words})
+ORDER BY date LIMIT 50"""
+
+_RULES_CACHE = {}
+
+
+def rules(naics_code: str, days: int = 60) -> list[dict]:
+    """Upcoming deadlines for this business: industry tags + search matches + sector topic keywords."""
+    from regradar_core.ai.db import query
+    key = (naics_code, int(days))
+    if key in _RULES_CACHE:
+        return _RULES_CACHE[key]
+    docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+    words = _topic_words(naics_code)
+    params = {"days": int(days), "naics": str(naics_code or "")}
+    params.update({f"d{i}": d for i, d in enumerate(docs)})
+    params.update({f"w{i}": f"%{w}%" for i, w in enumerate(words)})
+    doc_sql = ("OR document_number IN (" + ", ".join(f"%(d{i})s" for i in range(len(docs))) + ")") if docs else ""
+    word_sql = "OR title ILIKE ANY (" + ", ".join(f"%(w{i})s" for i in range(len(words))) + ")"
+    rows = query(_V3_SQL.format(docs=doc_sql, words=word_sql), params)
+    doc_set = set(docs)
+    out = []
+    for r in rows:
+        why = ("Industry tag" if r["is_tagged"] else
+               "Search match" if r["document_number"] in doc_set else "Topic keyword")
+        out.append({"title": r["title"], "deadline_type": r["deadline_type"], "date": str(r["date"]),
+                    "agency": r["agency"] or "", "url": r["url"] or "", "why": why})
+    _RULES_CACHE[key] = out
+    return out
+
+
+# ------------------------------------------------------------------ Real rule-diff timeline (eCFR history)
+_fake_diff = diff
+_N = "COALESCE(c.change_count, 1)"
+
+
+def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
+    """Regulations with tracked change history: those linked to this business's rules first."""
+    from regradar_core.ai.db import query
+    base = f"""SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name, SUM({_N}) AS changes
+               FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+               JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+               {{where}} GROUP BY 1 ORDER BY changes DESC LIMIT {int(limit)}"""
+    rows = []
+    if naics_code:
+        docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+        if docs:
+            params = {f"d{i}": d for i, d in enumerate(docs)}
+            where = ("WHERE p.cfr_citation IN (SELECT p2.cfr_citation "
+                     "FROM REGRADAR_DB.GOLD.BRIDGE_RULE_CFR_PART b "
+                     "JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p2 ON p2.cfr_part_key = b.cfr_part_key "
+                     "JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = b.rule_key "
+                     "WHERE r.document_number IN (" + ", ".join(f"%({k})s" for k in params) + "))")
+            try:
+                rows = query(base.format(where=where), params)
+            except Exception as e:  # noqa: BLE001  fall back to the most-changed parts
+                print(f"(cfr_parts: linked lookup skipped: {e})")
+    relevant = bool(rows)
+    if not rows:
+        rows = query(base.format(where=""))
+    return [{"citation": r["citation"], "part_name": r["part_name"] or "", "changes": int(r["changes"] or 0),
+             "relevant": relevant} for r in rows]
+
+
+def diff(cfr_citation_or_bill_id: str) -> dict:
+    """Yearly change history for one CFR part, its most recent changes, and a one-line summary."""
+    from regradar_core.ai.db import query
+    p = {"c": cfr_citation_or_bill_id}
+    join = """FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+              JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+              JOIN REGRADAR_DB.GOLD.DIM_DATE d ON d.date_key = c.change_date_key
+              WHERE p.cfr_citation = %(c)s AND c.change_date_key <> -1"""
+    years = query(f"""SELECT YEAR(d.full_date) AS year, SUM({_N}) AS changes,
+                      SUM(IFF(c.is_substantive, {_N}, 0)) AS substantive,
+                      SUM(IFF(c.is_removed, {_N}, 0)) AS removed
+                      {join} GROUP BY 1 ORDER BY 1""", p)
+    recent = query(f"""SELECT d.full_date AS date, c.section_identifier AS section,
+                       c.is_substantive AS substantive, c.is_removed AS removed
+                       {join} ORDER BY d.full_date DESC LIMIT 15""", p)
+    name = query("SELECT ANY_VALUE(part_name) AS n FROM REGRADAR_DB.GOLD.DIM_CFR_PART WHERE cfr_citation = %(c)s", p)
+    timeline = [{"year": str(r["year"]), "changes": int(r["changes"] or 0),
+                 "substantive": int(r["substantive"] or 0), "removed": int(r["removed"] or 0)} for r in years]
+    total = sum(t["changes"] for t in timeline)
+    subst = sum(t["substantive"] for t in timeline)
+    if total:
+        busiest = max(timeline, key=lambda t: t["changes"])["year"]
+        summary = (f"{total} changes since {timeline[0]['year']}, of which {subst} were substantive "
+                   f"({round(100 * subst / total)}%). Busiest year: {busiest}.")
+    else:
+        summary = "No recorded changes for this regulation."
+    return {"citation": cfr_citation_or_bill_id, "part_name": (name[0]["n"] if name else "") or "",
+            "timeline": timeline, "recent": [{**r, "date": str(r["date"])} for r in recent],
+            "summary": summary}
+
+
+# ------------------------------------------------------------------ Rule-diff v2: order by relevance, first year = baseline
+def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
+    """Tracked regulations, most linked to this business's rules first."""
+    from regradar_core.ai.db import query
+    docs = ([m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+            if naics_code else [])
+    rows = []
+    if docs:
+        params = {f"d{i}": d for i, d in enumerate(docs)}
+        try:
+            rows = query(f"""
+                WITH links AS (
+                  SELECT p2.cfr_citation, COUNT(DISTINCT b.rule_key) AS linked
+                  FROM REGRADAR_DB.GOLD.BRIDGE_RULE_CFR_PART b
+                  JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p2 ON p2.cfr_part_key = b.cfr_part_key
+                  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = b.rule_key
+                  WHERE r.document_number IN ({", ".join(f"%({k})s" for k in params)})
+                  GROUP BY 1)
+                SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name,
+                       SUM({_N}) AS changes, ANY_VALUE(l.linked) AS linked
+                FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+                JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+                JOIN links l ON l.cfr_citation = p.cfr_citation
+                GROUP BY 1 ORDER BY linked DESC, changes DESC LIMIT {int(limit)}""", params)
+        except Exception as e:  # noqa: BLE001
+            print(f"(cfr_parts: linked lookup skipped: {e})")
+    relevant = bool(rows)
+    if not rows:
+        rows = query(f"""SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name,
+                            SUM({_N}) AS changes, 0 AS linked
+                         FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+                         JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+                         GROUP BY 1 ORDER BY changes DESC LIMIT {int(limit)}""")
+    return [{"citation": r["citation"], "part_name": r["part_name"] or "", "changes": int(r["changes"] or 0),
+             "linked_rules": int(r["linked"] or 0), "relevant": relevant} for r in rows]
+
+
+_diff_v1 = diff
+
+
+def diff(cfr_citation_or_bill_id: str) -> dict:
+    """Same as before, but the first tracked year is treated as the baseline snapshot."""
+    d = _diff_v1(cfr_citation_or_bill_id)
+    t = d["timeline"]
+    if len(t) > 1:
+        later = t[1:]
+        total = sum(x["changes"] for x in later)
+        subst = sum(x["substantive"] for x in later)
+        busiest = max(later, key=lambda x: x["changes"])["year"]
+        d["summary"] = (f"Tracked since {t[0]['year']} (first version, used as the baseline). "
+                        f"Since then: {total} changes, {subst} substantive"
+                        + (f" ({round(100 * subst / total)}%)" if total else "")
+                        + f". Busiest year: {busiest}.")
+    return d
+
+
+# ------------------------------------------------------------------ Pipeline status (Airflow run log)
+def pipeline_status() -> dict | None:
+    """Latest Airflow run from APP.PIPELINE_RUNS, plus the last successful one."""
+    from datetime import datetime, timezone
+    from regradar_core.ai.db import query
+    sql = ("SELECT run_id, dag_id, started_at, finished_at, status FROM REGRADAR_DB.APP.PIPELINE_RUNS "
+           "{where} ORDER BY finished_at DESC NULLS LAST LIMIT 1")
+    last = query(sql.format(where=""))
+    if not last:
+        return None
+    ok = query(sql.format(where="WHERE status = 'success'"))
+
+    def info(r):
+        fin, sta = r["finished_at"], r["started_at"]
+        now = datetime.now(timezone.utc)
+        ago_h = (now - fin).total_seconds() / 3600 if fin else None
+        ago = (f"{int(ago_h * 60)} min ago" if ago_h is not None and ago_h < 1 else
+               f"{ago_h:.0f} h ago" if ago_h is not None and ago_h < 48 else
+               f"{ago_h / 24:.0f} days ago" if ago_h is not None else "unknown")
+        secs = (fin - sta).total_seconds() if fin and sta else None
+        took = f"{int(secs // 60)} min {int(secs % 60)} s" if secs is not None else "unknown"
+        return {"status": r["status"], "finished": fin.strftime("%b %d, %H:%M UTC") if fin else "",
+                "ago": ago, "took": took, "run_id": r["run_id"], "dag_id": r["dag_id"]}
+
+    return {"last": info(last[0]), "last_success": info(ok[0]) if ok else None}

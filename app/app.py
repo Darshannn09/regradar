@@ -38,18 +38,26 @@ def business_sidebar():
             text = st.text_input("What business?", value=st.session_state.get("business_text", "cafe"))
             current = st.session_state.neighborhood
             hood = st.selectbox("Where?", hoods, index=hoods.index(current) if current in hoods else 0)
-            submitted = st.form_submit_button("Set profile", type="primary", use_container_width=True)
+            submitted = st.form_submit_button("Set profile", type="primary", width="stretch")
         if submitted or st.session_state.profile is None:
             business = text.strip() or "cafe"
             with st.spinner("Matching your business..."):
                 st.session_state.profile = {**rr.profile(business), "neighborhoods": [hood]}
             st.session_state.business_text = business
             st.session_state.neighborhood = hood
+            st.session_state.pop("industry_choice", None)
         p = st.session_state.profile
+        cands = p.get("candidates") or []
+        if len(cands) > 1:
+            labels = [f"{c['naics_code']} · {c['naics_title']}" for c in cands]
+            choice = st.radio("Closest industries (pick the one that fits):", labels, key="industry_choice")
+            c = cands[labels.index(choice)]
+            if c["naics_code"] != p["naics_code"]:
+                p = {**p, "naics_code": c["naics_code"], "naics_title": c["naics_title"],
+                     "confidence": c["confidence"]}
+                st.session_state.profile = p
         st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\n"
                    f"NAICS {p['naics_code']} · {p['naics_title']}")
-        if (p.get("confidence") or 0) < 0.5:
-            st.caption("Low-confidence match. Try describing the business in a few more words.")
         st.caption(f"Signed in as {st.session_state.user}")
 
 
