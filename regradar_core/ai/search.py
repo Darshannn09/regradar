@@ -92,7 +92,7 @@ def match(naics_code=None, text=None, limit=20, weights=None, cur=None, source=N
             FROM vec v
             LEFT JOIN kw k ON k.document_number = v.document_number
             LEFT JOIN ind ON ind.document_number = v.document_number
-            ORDER BY score DESC
+            ORDER BY score DESC, v.vec_score DESC, v.document_number  -- deterministic ties
             LIMIT %(lim)s)
         SELECT ranked.document_number, ranked.score, ranked.vec_score, ranked.kw_score, ranked.ind_score,
                LEFT(ranked.snippet, 600) AS snippet,
@@ -111,7 +111,7 @@ def match(naics_code=None, text=None, limit=20, weights=None, cur=None, source=N
                ON pd.date_key = f.publication_date_key AND f.publication_date_key <> -1
         LEFT JOIN REGRADAR_DB.GOLD.DIM_DATE cd
                ON cd.date_key = f.comment_end_date_key AND f.comment_end_date_key <> -1
-        ORDER BY ranked.score DESC""", params, cur)
+        ORDER BY ranked.score DESC, ranked.vec_score DESC, ranked.document_number""", params, cur)
     out = []
     for r in rows:
         r = {k: plain(v) for k, v in r.items()}

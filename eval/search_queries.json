@@ -1,17 +1,209 @@
 [
-  {"id": "S01", "query": "food safety rules for a cafe", "naics": "722515", "cfr": ["21 CFR 117", "21 CFR 110"], "keywords": ["food", "sanitation", "hazard"]},
-  {"id": "S02", "query": "menu and food labeling requirements for restaurants", "naics": "722511", "cfr": ["21 CFR 101"], "keywords": ["label", "menu", "nutrition"]},
-  {"id": "S03", "query": "fall protection for construction workers", "naics": "236220", "cfr": ["29 CFR 1926"], "keywords": ["fall", "construction", "scaffold"]},
-  {"id": "S04", "query": "silica dust exposure on construction sites", "naics": "236220", "cfr": ["29 CFR 1926"], "keywords": ["silica", "dust"]},
-  {"id": "S05", "query": "workplace safety rules for small employers", "naics": null, "cfr": ["29 CFR 1910"], "keywords": ["safety", "occupational", "workplace"]},
-  {"id": "S06", "query": "overtime pay and minimum wage rules", "naics": null, "cfr": ["29 CFR 516", "29 CFR 541", "29 CFR 778"], "keywords": ["overtime", "wage"]},
-  {"id": "S07", "query": "refrigerant rules for restaurant refrigerators", "naics": "722511", "cfr": ["40 CFR 82"], "keywords": ["refrigerant", "hydrofluorocarbon", "ozone"]},
-  {"id": "S08", "query": "employee health insurance plan rules", "naics": null, "cfr": ["29 CFR 2590", "26 CFR 54", "45 CFR 147"], "keywords": ["health plan", "group health"]},
-  {"id": "S09", "query": "consumer product safety recalls for retail stores", "naics": "455110", "cfr": [], "keywords": ["consumer product", "recall"]},
-  {"id": "S10", "query": "tobacco and e-cigarette sales rules for convenience stores", "naics": "445131", "cfr": ["21 CFR 1140", "21 CFR 1143"], "keywords": ["tobacco", "nicotine", "cigarette"]},
-  {"id": "S11", "query": "Massachusetts food code for restaurants", "naics": "722511", "cfr": [], "keywords": ["food"], "documents": ["105 CMR 590"]},
-  {"id": "S12", "query": "Massachusetts earned sick time for employees", "naics": null, "cfr": [], "keywords": ["sick"], "documents": ["940 CMR 33"]},
-  {"id": "S13", "query": "lead paint renovation rules for contractors", "naics": "236118", "cfr": ["40 CFR 745"], "keywords": ["lead", "renovation"]},
-  {"id": "S14", "query": "hazard communication and chemical labels at work", "naics": null, "cfr": ["29 CFR 1910"], "keywords": ["hazard communication", "chemical"]},
-  {"id": "S15", "query": "credit card and online payment rules for small retailers", "naics": null, "cfr": [], "keywords": ["payment", "card", "electronic fund"]}
+  {
+    "id": "S01",
+    "query": "food safety rules for a cafe",
+    "naics": "722515",
+    "cfr": [
+      "21 CFR 117",
+      "21 CFR 110"
+    ],
+    "keywords": [
+      "food",
+      "sanitation",
+      "hazard"
+    ]
+  },
+  {
+    "id": "S02",
+    "query": "menu and food labeling requirements for restaurants",
+    "naics": "722511",
+    "cfr": [
+      "21 CFR 101"
+    ],
+    "keywords": [
+      "label",
+      "menu",
+      "nutrition"
+    ]
+  },
+  {
+    "id": "S03",
+    "query": "fall protection for construction workers",
+    "naics": "236220",
+    "cfr": [
+      "29 CFR 1926"
+    ],
+    "keywords": [
+      "fall",
+      "construction",
+      "scaffold"
+    ]
+  },
+  {
+    "id": "S04",
+    "query": "silica dust exposure on construction sites",
+    "naics": "236220",
+    "cfr": [
+      "29 CFR 1926"
+    ],
+    "keywords": [
+      "silica",
+      "dust"
+    ]
+  },
+  {
+    "id": "S05",
+    "query": "workplace safety rules for small employers",
+    "naics": null,
+    "cfr": [
+      "29 CFR 1910"
+    ],
+    "keywords": [
+      "safety",
+      "occupational",
+      "workplace"
+    ]
+  },
+  {
+    "id": "S06",
+    "query": "overtime pay and minimum wage rules",
+    "naics": null,
+    "cfr": [
+      "29 CFR 516",
+      "29 CFR 541",
+      "29 CFR 778"
+    ],
+    "keywords": [
+      "overtime",
+      "wage"
+    ]
+  },
+  {
+    "id": "S07",
+    "query": "refrigerant rules for restaurant refrigerators",
+    "naics": "722511",
+    "cfr": [
+      "40 CFR 82"
+    ],
+    "keywords": [
+      "refrigerant",
+      "hydrofluorocarbon",
+      "ozone"
+    ]
+  },
+  {
+    "id": "S08",
+    "query": "employee health insurance plan rules",
+    "naics": null,
+    "cfr": [
+      "29 CFR 2590",
+      "26 CFR 54",
+      "45 CFR 147"
+    ],
+    "keywords": [
+      "health plan",
+      "group health"
+    ]
+  },
+  {
+    "id": "S09",
+    "query": "consumer product safety recalls for retail stores",
+    "naics": "455110",
+    "cfr": [],
+    "keywords": [
+      "consumer product",
+      "recall"
+    ]
+  },
+  {
+    "id": "S10",
+    "query": "tobacco and e-cigarette sales rules for convenience stores",
+    "naics": "445131",
+    "cfr": [
+      "21 CFR 1140",
+      "21 CFR 1143"
+    ],
+    "keywords": [
+      "tobacco",
+      "nicotine",
+      "cigarette"
+    ]
+  },
+  {
+    "id": "S11",
+    "query": "Massachusetts food code for restaurants",
+    "naics": "722511",
+    "cfr": [],
+    "keywords": [
+      "food"
+    ],
+    "documents": [
+      "105 CMR 590"
+    ]
+  },
+  {
+    "id": "S12",
+    "query": "Massachusetts earned sick time for employees",
+    "naics": null,
+    "cfr": [],
+    "keywords": [
+      "sick"
+    ],
+    "documents": [
+      "940 CMR 33"
+    ]
+  },
+  {
+    "id": "S13",
+    "query": "lead paint renovation rules for contractors",
+    "naics": "236118",
+    "cfr": [
+      "40 CFR 745"
+    ],
+    "keywords": [
+      "lead",
+      "renovation"
+    ]
+  },
+  {
+    "id": "S14",
+    "query": "hazard communication and chemical labels at work",
+    "naics": null,
+    "cfr": [
+      "29 CFR 1910"
+    ],
+    "keywords": [
+      "hazard communication",
+      "chemical"
+    ]
+  },
+  {
+    "id": "S15",
+    "query": "credit card and online payment rules for small retailers",
+    "naics": null,
+    "cfr": [],
+    "keywords": [
+      "payment",
+      "card",
+      "electronic fund"
+    ]
+  },
+  {
+    "id": "S16",
+    "query": "I want to open a chocolate shop in Roxbury. Which rules apply to me?",
+    "naics": "445298",
+    "cfr": [
+      "21 CFR 101",
+      "21 CFR 117"
+    ],
+    "keywords": [
+      "food",
+      "label",
+      "confection",
+      "candy"
+    ],
+    "documents": [
+      "105 CMR 590"
+    ]
+  }
 ]
