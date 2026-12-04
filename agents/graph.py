@@ -257,6 +257,27 @@ def deadline_tracker(state):
             "steps": _step(state, f"deadline tracker: {len(items)} dates")}
 
 
+def _income_context(hoods):
+    """Boston reference figures so the model can't misjudge income direction."""
+    import statistics
+    try:
+        rows = db.query("""
+            SELECT n.neighborhood_name AS name, f.median_household_income AS income
+            FROM REGRADAR_DB.GOLD.FACT_NEIGHBORHOOD_PROFILE f
+            JOIN REGRADAR_DB.GOLD.DIM_NEIGHBORHOOD n ON n.neighborhood_key = f.neighborhood_key
+            WHERE f.median_household_income IS NOT NULL
+            QUALIFY ROW_NUMBER() OVER (PARTITION BY n.neighborhood_name ORDER BY f.snapshot_date_key DESC) = 1""")
+    except Exception:  # noqa: BLE001
+        return {}
+    if not rows:
+        return {}
+    ranked = sorted(rows, key=lambda r: float(r["income"]), reverse=True)
+    rank = {r["name"]: i + 1 for i, r in enumerate(ranked)}
+    return {"median_income_across_boston_neighborhoods": round(statistics.median(float(r["income"]) for r in rows)),
+            "neighborhoods_ranked": len(rows),
+            "income_rank_high_to_low": {h: rank.get(h) for h in hoods}}
+
+
 @safe("location advisor")
 def location_advisor(state):
     from regradar_core.api import location as api_location  # Shreya's SQL function
@@ -266,9 +287,15 @@ def location_advisor(state):
         return {"error": "no neighborhoods named (try: compare Fenway and Jamaica Plain)",
                 "steps": _step(state, "location advisor: no neighborhoods found")}
     rows = api_location(prof.get("naics_code"), hoods) or []
+    code = str(prof.get("naics_code") or "")
+    food = code.startswith(("72", "445", "311", "4244"))
+    supply = ("competitors (licensed food businesses)" if food else
+              "food businesses (from food licenses; they are NOT direct competitors for this business)")
     answer = chat(f"""Compare these Boston neighborhoods for a {prof.get('naics_title') or 'small business'}.
-Use ONLY the numbers in the data. Explain the trade-off between demand (residents, students,
-transit) and competition, in 3-5 sentences. Do not invent numbers.
+Use ONLY the numbers given. Explain the trade-off between demand (residents, students, transit)
+and the {supply}, in 3-5 sentences. Do not invent numbers.
+Judge income as high or low ONLY against the Boston figures below, never on your own.
+Boston figures: {json.dumps(_income_context(hoods), default=str)}
 Data: {json.dumps(rows, default=str)}""")
     return {"answer": answer, "records": rows,
             "sources": [{"n": 1, "title": "RegRadar location star: Census ACS, College Scorecard, MBTA, Analyze Boston"}],
