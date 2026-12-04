@@ -8,7 +8,7 @@ One entry per milestone: date · who · what was done.
 - One-time reference loads (NAICS codes, MA regulation PDFs) moved out of the daily schedule
 - Enrichment: 1,758 Regulations.gov comments (137 docs), 213 bill diffs (120 bills)
 - Governance: masking on SILVER.FOOD_ESTABLISHMENTS.address; demo logins (owner vs analyst); least-privilege REGRADAR_GOVERNANCE role
-## Shreya: App, service layer, MCP and DevOps (Nov 30 – Dec 4, 2026)
+## 2026-12-04 · Shreya · App, service layer, MCP and DevOps
 
 **Built**
 - Rebuilt the project on the new Snowflake trial account; restored the text-to-SQL evaluation results into `APP.TEXT2SQL_EVAL`.
