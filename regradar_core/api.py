@@ -1,14 +1,20 @@
-"""The 8 RegRadar service functions (the contract agreed by the team).
+"""RegRadar service layer: the functions every screen, the agent and the MCP server call.
 
-Day 1: every function returns realistic FAKE data, so the app can be built now.
-Days 2-3: each owner replaces the body of their function with the real logic,
-keeping the same name, arguments and return shape.
+How this file is organised: the team contract (Day 1) defined each function with fake data;
+real versions were added further down as each data source came online. Python uses the LAST
+definition of a name, so the live version of each function is the one lowest in the file.
+The earlier versions are kept as _fake_* / *_v1 / *_v2 for testing and as a record of the build.
 
-    profile, match, ask        -> Pranjal (AI)
-    rules, diff, comments,
-    location, brief            -> Shreya (SQL + assembly)
-
-Set REGRADAR_FAKE=0 in .env to switch a function to its real version once it exists.
+Live functions and their data
+    profile(text)            business text -> NAICS code + top-3 candidates  (AI.NAICS_INDEX_EMB, Pranjal)
+    match(naics, text)       federal + MA rules, hybrid search + MA agency    (AI.RULE_CHUNKS, SILVER.MA_REGULATIONS)
+    ask(question, profile)   LangGraph agent: route, SQL, answer, sources     (agents/graph.py, Pranjal)
+    rules(naics, days)       upcoming deadlines: industry tags + search + sector keywords  (GOLD.FACT_RULE)
+    location(industry, hoods) residents, students, transit, food businesses   (GOLD.FACT_NEIGHBORHOOD_PROFILE)
+    neighborhoods()          the 26 Boston neighborhoods                       (GOLD.DIM_NEIGHBORHOOD)
+    cfr_parts(naics), diff(citation)  eCFR change history per regulation      (GOLD.FACT_CFR_CHANGE)
+    pipeline_status()        latest Airflow run                                (APP.PIPELINE_RUNS)
+    brief(profile, hood)     one-page compliance brief built from the above
 """
 import os
 import time
