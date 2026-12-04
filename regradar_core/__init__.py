@@ -6,3 +6,4 @@ AI and data logic can change without touching the UI.
 from .api import ask, brief, comments, diff, location, match, profile, rules  # noqa: F401
 from .api import neighborhoods, location  # noqa: E402,F401
 from .api import cfr_parts, diff  # noqa: E402,F401
+from .api import pipeline_status  # noqa: E402,F401

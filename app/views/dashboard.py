@@ -16,6 +16,25 @@ c3.metric("Competitors nearby" if is_food else "Food businesses nearby", loc.get
 c4.metric("People per competitor" if is_food else "People per food business", ppc if ppc else "—")
 if not is_food:
     st.caption("Business counts come from Boston food licenses, so they cover food businesses only.")
+
+# Data pipeline health (Airflow writes one row per run to APP.PIPELINE_RUNS)
+try:
+    run = rr.pipeline_status()
+except Exception as e:  # noqa: BLE001  the dashboard must load even if the run log is unavailable
+    run, err = None, e
+with st.container(border=True):
+    if run:
+        last = run["last"]
+        icon = "✅" if last["status"] == "success" else "❌"
+        st.markdown(f"**Data pipeline** · {icon} last run **{last['status']}** · "
+                    f"finished {last['finished']} ({last['ago']}) · took {last['took']}")
+        ok = run["last_success"]
+        if last["status"] != "success" and ok:
+            st.caption(f"Data is from the last successful run: {ok['finished']} ({ok['ago']}).")
+        st.caption("Airflow DAG `regradar_daily`: fetch → validate → bronze → dbt build + tests → AI enrichment")
+    else:
+        st.markdown("**Data pipeline** · no runs recorded yet")
+
 st.subheader("Next deadlines")
 if deadlines:
     st.dataframe(deadlines, width="stretch", hide_index=True,

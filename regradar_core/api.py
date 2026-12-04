@@ -495,3 +495,30 @@ def diff(cfr_citation_or_bill_id: str) -> dict:
                         + (f" ({round(100 * subst / total)}%)" if total else "")
                         + f". Busiest year: {busiest}.")
     return d
+
+
+# ------------------------------------------------------------------ Pipeline status (Airflow run log)
+def pipeline_status() -> dict | None:
+    """Latest Airflow run from APP.PIPELINE_RUNS, plus the last successful one."""
+    from datetime import datetime, timezone
+    from regradar_core.ai.db import query
+    sql = ("SELECT run_id, dag_id, started_at, finished_at, status FROM REGRADAR_DB.APP.PIPELINE_RUNS "
+           "{where} ORDER BY finished_at DESC NULLS LAST LIMIT 1")
+    last = query(sql.format(where=""))
+    if not last:
+        return None
+    ok = query(sql.format(where="WHERE status = 'success'"))
+
+    def info(r):
+        fin, sta = r["finished_at"], r["started_at"]
+        now = datetime.now(timezone.utc)
+        ago_h = (now - fin).total_seconds() / 3600 if fin else None
+        ago = (f"{int(ago_h * 60)} min ago" if ago_h is not None and ago_h < 1 else
+               f"{ago_h:.0f} h ago" if ago_h is not None and ago_h < 48 else
+               f"{ago_h / 24:.0f} days ago" if ago_h is not None else "unknown")
+        secs = (fin - sta).total_seconds() if fin and sta else None
+        took = f"{int(secs // 60)} min {int(secs % 60)} s" if secs is not None else "unknown"
+        return {"status": r["status"], "finished": fin.strftime("%b %d, %H:%M UTC") if fin else "",
+                "ago": ago, "took": took, "run_id": r["run_id"], "dag_id": r["dag_id"]}
+
+    return {"last": info(last[0]), "last_success": info(ok[0]) if ok else None}
