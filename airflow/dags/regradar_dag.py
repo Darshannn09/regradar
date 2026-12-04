@@ -34,15 +34,15 @@ DAILY_SOURCES = [
 
 # Sources that change rarely (reference and location data)
 REFERENCE_SOURCES = [
-    "05_load_naics.py",
-    "06_extract_ma_regulations.py",
+    # 05_load_naics.py and 06_extract_ma_regulations.py are one-time loads from files saved by hand
+    # (NAICS code file, mass.gov PDFs). Their bronze tables stay as they are; 30_load_bronze skips them
+    # when the files are not present. Run them manually if those files are ever updated.
     "08_fetch_colleges.py",
     "09_fetch_census_acs.py",
     "10_fetch_business_patterns.py",
     "11_fetch_mbta_stations.py",
     "12_fetch_analyze_boston.py",
 ]
-
 BRONZE_TABLES = [
     "RAW_FEDERAL_REGISTER", "RAW_REGULATIONS_GOV", "RAW_ECFR_VERSIONS", "RAW_ECFR", "RAW_CONGRESS",
     "RAW_MA_BILLS", "RAW_MA_REGULATIONS", "RAW_NAICS", "RAW_BOSTON_NEIGHBORHOODS", "RAW_CENSUS_ACS",

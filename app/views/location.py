@@ -4,8 +4,8 @@ import regradar_core as rr
 p = st.session_state.profile
 st.title("Location Advisor")
 st.caption("Residents, students, transit and competition (Census, College Scorecard, MBTA, city licenses)")
-hoods = st.multiselect("Compare", ["Fenway", "Jamaica Plain", "Back Bay", "Downtown", "South End"],
-                       default=[st.session_state.neighborhood, "Jamaica Plain"])
+hoods = st.multiselect("Compare", rr.neighborhoods(),
+                       default=list(dict.fromkeys([st.session_state.neighborhood, "Jamaica Plain"])))
 if hoods:
     rows = rr.location(p["business_text"], hoods)
     st.dataframe(rows, use_container_width=True, hide_index=True)

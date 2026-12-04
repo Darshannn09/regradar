@@ -27,19 +27,49 @@ def login_page():
         if st.form_submit_button("Sign in", type="primary"):
             # Day 1: accept any name. Day 2: connect to Snowflake as this user so RBAC and masking apply.
             st.session_state.user = user or "demo_owner"
+            try:  # bring back this user's last saved profile
+                last = rr.latest_profile(st.session_state.user)
+            except Exception:  # noqa: BLE001
+                last = None
+            if last:
+                st.session_state.business_text = last["business_text"]
+                st.session_state.neighborhood = last["neighborhood"]
             st.rerun()
 
 
 def business_sidebar():
+    hoods = rr.neighborhoods()
     with st.sidebar:
         st.markdown("### Your business")
-        text = st.text_input("What business?", value="cafe")
-        hood = st.selectbox("Where?", ["Fenway", "Jamaica Plain", "Back Bay", "Downtown", "South End"])
-        if st.button("Set profile", type="primary", use_container_width=True) or st.session_state.profile is None:
-            st.session_state.profile = rr.profile(text)
+        with st.form("business_profile"):
+            text = st.text_input("What business?", value=st.session_state.get("business_text", "cafe"))
+            current = st.session_state.neighborhood
+            hood = st.selectbox("Where?", hoods, index=hoods.index(current) if current in hoods else 0)
+            submitted = st.form_submit_button("Set profile", type="primary", width="stretch")
+        if submitted or st.session_state.profile is None:
+            business = text.strip() or "cafe"
+            with st.spinner("Matching your business..."):
+                st.session_state.profile = {**rr.profile(business), "neighborhoods": [hood]}
+            st.session_state.business_text = business
             st.session_state.neighborhood = hood
+            st.session_state.pop("industry_choice", None)
+            if submitted:
+                try:
+                    rr.save_profile(st.session_state.user, st.session_state.profile, hood)
+                except Exception as e:  # noqa: BLE001
+                    st.caption(f"(Profile not saved: {e})")
         p = st.session_state.profile
-        st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\nNAICS {p['naics_code']} · {p['naics_title']}")
+        cands = p.get("candidates") or []
+        if len(cands) > 1:
+            labels = [f"{c['naics_code']} · {c['naics_title']}" for c in cands]
+            choice = st.radio("Closest industries (pick the one that fits):", labels, key="industry_choice")
+            c = cands[labels.index(choice)]
+            if c["naics_code"] != p["naics_code"]:
+                p = {**p, "naics_code": c["naics_code"], "naics_title": c["naics_title"],
+                     "confidence": c["confidence"]}
+                st.session_state.profile = p
+        st.success(f"{p['business_text'].title()} · {st.session_state.neighborhood}\n\n"
+                   f"NAICS {p['naics_code']} · {p['naics_title']}")
         st.caption(f"Signed in as {st.session_state.user}")
 
 

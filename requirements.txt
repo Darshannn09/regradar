@@ -10,3 +10,4 @@ langgraph
 scikit-learn
 numpy
 streamlit
+mcp[cli]<2
