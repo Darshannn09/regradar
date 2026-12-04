@@ -17,7 +17,8 @@ SUGGEST = ["What should I know before opening?", "Where should I open?",
 
 def overview_answer():
     t0 = time.time()
-    rules = rr.match(p["naics_code"])[:5]
+    rules = (rr.match(p["naics_code"])[:5] if is_food else
+             rr.match(None, f"{p['business_text']} {p['naics_title']} consumer products")[:5])
     deadlines = rr.rules(p["naics_code"])
     loc = (rr.location(p["business_text"], [hood]) or [{}])[0]
     out = [f"**What a {p['business_text']} in {hood} should know** "
@@ -89,6 +90,17 @@ elif st.button("Clear chat"):
 
 q = st.chat_input("Ask about rules, deadlines, bills or neighborhoods…") or picked
 if q:
+    hit = rr.zip_to_neighborhood(q)
+    if hit:
+        hood = hit[1]  # a ZIP code in the question wins over the sidebar neighborhood
+    try:  # a business named in the question wins over the sidebar business
+        from regradar_core.ai.profile import business_phrase
+        phrase = (business_phrase(q) or "").strip()
+    except Exception:  # noqa: BLE001
+        phrase = ""
+    if phrase and phrase.lower() != q.strip().lower() and phrase.lower() != p["business_text"].lower() and len(phrase) <= 40:
+        p = {**rr.profile(phrase), "neighborhoods": [hood]}
+        is_food = str(p["naics_code"])[:3] in ("311", "312", "445", "722")
     if OVERVIEW.search(q):
         r = overview_answer()
     elif WHERE.search(q):

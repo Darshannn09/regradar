@@ -649,3 +649,35 @@ def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
     return [dict(r) for r in _cfr_parts_c(naics_code, limit)]
 def diff(cfr_citation_or_bill_id: str) -> dict:
     return dict(_diff_c(cfr_citation_or_bill_id))
+
+
+# ------------------------------------------------------------------ ZIP codes in questions -> neighborhood (DIM_ZIP)
+import re as _re_zip
+
+_ZIP_CACHE = {}
+
+
+def zip_to_neighborhood(text: str) -> tuple[str, str] | None:
+    """First Boston ZIP code in the text and its neighborhood, e.g. ('02119', 'Roxbury')."""
+    m = _re_zip.search(r"\b(02\d{3})\b", text or "")
+    if not m:
+        return None
+    z = m.group(1)
+    if z not in _ZIP_CACHE:
+        from regradar_core.ai.db import query
+        rows = query("SELECT primary_neighborhood_name AS n FROM REGRADAR_DB.GOLD.DIM_ZIP WHERE zip_code = %(z)s", {"z": z})
+        _ZIP_CACHE[z] = rows[0]["n"] if rows and rows[0]["n"] else None
+    return (z, _ZIP_CACHE[z]) if _ZIP_CACHE[z] else None
+
+
+_ask_before_zip = ask
+
+
+def ask(question: str, user_profile: dict | None = None, user_name: str = "app") -> dict:
+    """If the question names a Boston ZIP code, tell the agent which neighborhood it is."""
+    hit = zip_to_neighborhood(question)
+    if hit:
+        z, hood = hit
+        question = f"{question} (ZIP {z} is in {hood}, Boston)"
+        user_profile = {**(user_profile or {}), "neighborhoods": [hood]}
+    return _ask_before_zip(question, user_profile, user_name)
