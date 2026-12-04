@@ -375,3 +375,123 @@ def rules(naics_code: str, days: int = 60) -> list[dict]:
                     "agency": r["agency"] or "", "url": r["url"] or "", "why": why})
     _RULES_CACHE[key] = out
     return out
+
+
+# ------------------------------------------------------------------ Real rule-diff timeline (eCFR history)
+_fake_diff = diff
+_N = "COALESCE(c.change_count, 1)"
+
+
+def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
+    """Regulations with tracked change history: those linked to this business's rules first."""
+    from regradar_core.ai.db import query
+    base = f"""SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name, SUM({_N}) AS changes
+               FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+               JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+               {{where}} GROUP BY 1 ORDER BY changes DESC LIMIT {int(limit)}"""
+    rows = []
+    if naics_code:
+        docs = [m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+        if docs:
+            params = {f"d{i}": d for i, d in enumerate(docs)}
+            where = ("WHERE p.cfr_citation IN (SELECT p2.cfr_citation "
+                     "FROM REGRADAR_DB.GOLD.BRIDGE_RULE_CFR_PART b "
+                     "JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p2 ON p2.cfr_part_key = b.cfr_part_key "
+                     "JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = b.rule_key "
+                     "WHERE r.document_number IN (" + ", ".join(f"%({k})s" for k in params) + "))")
+            try:
+                rows = query(base.format(where=where), params)
+            except Exception as e:  # noqa: BLE001  fall back to the most-changed parts
+                print(f"(cfr_parts: linked lookup skipped: {e})")
+    relevant = bool(rows)
+    if not rows:
+        rows = query(base.format(where=""))
+    return [{"citation": r["citation"], "part_name": r["part_name"] or "", "changes": int(r["changes"] or 0),
+             "relevant": relevant} for r in rows]
+
+
+def diff(cfr_citation_or_bill_id: str) -> dict:
+    """Yearly change history for one CFR part, its most recent changes, and a one-line summary."""
+    from regradar_core.ai.db import query
+    p = {"c": cfr_citation_or_bill_id}
+    join = """FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+              JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+              JOIN REGRADAR_DB.GOLD.DIM_DATE d ON d.date_key = c.change_date_key
+              WHERE p.cfr_citation = %(c)s AND c.change_date_key <> -1"""
+    years = query(f"""SELECT YEAR(d.full_date) AS year, SUM({_N}) AS changes,
+                      SUM(IFF(c.is_substantive, {_N}, 0)) AS substantive,
+                      SUM(IFF(c.is_removed, {_N}, 0)) AS removed
+                      {join} GROUP BY 1 ORDER BY 1""", p)
+    recent = query(f"""SELECT d.full_date AS date, c.section_identifier AS section,
+                       c.is_substantive AS substantive, c.is_removed AS removed
+                       {join} ORDER BY d.full_date DESC LIMIT 15""", p)
+    name = query("SELECT ANY_VALUE(part_name) AS n FROM REGRADAR_DB.GOLD.DIM_CFR_PART WHERE cfr_citation = %(c)s", p)
+    timeline = [{"year": str(r["year"]), "changes": int(r["changes"] or 0),
+                 "substantive": int(r["substantive"] or 0), "removed": int(r["removed"] or 0)} for r in years]
+    total = sum(t["changes"] for t in timeline)
+    subst = sum(t["substantive"] for t in timeline)
+    if total:
+        busiest = max(timeline, key=lambda t: t["changes"])["year"]
+        summary = (f"{total} changes since {timeline[0]['year']}, of which {subst} were substantive "
+                   f"({round(100 * subst / total)}%). Busiest year: {busiest}.")
+    else:
+        summary = "No recorded changes for this regulation."
+    return {"citation": cfr_citation_or_bill_id, "part_name": (name[0]["n"] if name else "") or "",
+            "timeline": timeline, "recent": [{**r, "date": str(r["date"])} for r in recent],
+            "summary": summary}
+
+
+# ------------------------------------------------------------------ Rule-diff v2: order by relevance, first year = baseline
+def cfr_parts(naics_code: str | None = None, limit: int = 15) -> list[dict]:
+    """Tracked regulations, most linked to this business's rules first."""
+    from regradar_core.ai.db import query
+    docs = ([m["document_number"] for m in match(naics_code, None, 100) if m.get("document_number")]
+            if naics_code else [])
+    rows = []
+    if docs:
+        params = {f"d{i}": d for i, d in enumerate(docs)}
+        try:
+            rows = query(f"""
+                WITH links AS (
+                  SELECT p2.cfr_citation, COUNT(DISTINCT b.rule_key) AS linked
+                  FROM REGRADAR_DB.GOLD.BRIDGE_RULE_CFR_PART b
+                  JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p2 ON p2.cfr_part_key = b.cfr_part_key
+                  JOIN REGRADAR_DB.GOLD.DIM_RULE r ON r.rule_key = b.rule_key
+                  WHERE r.document_number IN ({", ".join(f"%({k})s" for k in params)})
+                  GROUP BY 1)
+                SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name,
+                       SUM({_N}) AS changes, ANY_VALUE(l.linked) AS linked
+                FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+                JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+                JOIN links l ON l.cfr_citation = p.cfr_citation
+                GROUP BY 1 ORDER BY linked DESC, changes DESC LIMIT {int(limit)}""", params)
+        except Exception as e:  # noqa: BLE001
+            print(f"(cfr_parts: linked lookup skipped: {e})")
+    relevant = bool(rows)
+    if not rows:
+        rows = query(f"""SELECT p.cfr_citation AS citation, ANY_VALUE(p.part_name) AS part_name,
+                            SUM({_N}) AS changes, 0 AS linked
+                         FROM REGRADAR_DB.GOLD.FACT_CFR_CHANGE c
+                         JOIN REGRADAR_DB.GOLD.DIM_CFR_PART p ON p.cfr_part_key = c.cfr_part_key
+                         GROUP BY 1 ORDER BY changes DESC LIMIT {int(limit)}""")
+    return [{"citation": r["citation"], "part_name": r["part_name"] or "", "changes": int(r["changes"] or 0),
+             "linked_rules": int(r["linked"] or 0), "relevant": relevant} for r in rows]
+
+
+_diff_v1 = diff
+
+
+def diff(cfr_citation_or_bill_id: str) -> dict:
+    """Same as before, but the first tracked year is treated as the baseline snapshot."""
+    d = _diff_v1(cfr_citation_or_bill_id)
+    t = d["timeline"]
+    if len(t) > 1:
+        later = t[1:]
+        total = sum(x["changes"] for x in later)
+        subst = sum(x["substantive"] for x in later)
+        busiest = max(later, key=lambda x: x["changes"])["year"]
+        d["summary"] = (f"Tracked since {t[0]['year']} (first version, used as the baseline). "
+                        f"Since then: {total} changes, {subst} substantive"
+                        + (f" ({round(100 * subst / total)}%)" if total else "")
+                        + f". Busiest year: {busiest}.")
+    return d
