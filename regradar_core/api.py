@@ -522,3 +522,48 @@ def pipeline_status() -> dict | None:
                 "ago": ago, "took": took, "run_id": r["run_id"], "dag_id": r["dag_id"]}
 
     return {"last": info(last[0]), "last_success": info(ok[0]) if ok else None}
+
+
+# ------------------------------------------------------------------ MA rules: agency + link from SILVER.MA_REGULATIONS
+import re as _re
+from urllib.parse import quote as _quote
+
+_MA_INFO = None
+_MA_FALLBACK = {"105 CMR 590": "Department of Public Health",
+                "454 CMR 27": "Department of Labor Standards",
+                "940 CMR 33": "Office of the Attorney General"}
+
+
+def _ma_info() -> dict:
+    """Citation -> agency, read from the header of each regulation's full text."""
+    global _MA_INFO
+    if _MA_INFO is None:
+        from regradar_core.ai.db import query
+        _MA_INFO = {}
+        try:
+            for r in query("SELECT citation, LEFT(full_text, 300) AS head FROM REGRADAR_DB.SILVER.MA_REGULATIONS"):
+                m = _re.search(r"CMR:\s*(.+?)(?:\s{2,}|\d)", r["head"] or "")
+                if m:
+                    words = m.group(1).strip().title().split()
+                    small = {"Of", "The", "And", "For"}
+                    _MA_INFO[r["citation"]] = " ".join(w.lower() if i and w in small else w
+                                                       for i, w in enumerate(words))
+        except Exception as e:  # noqa: BLE001
+            print(f"(MA agency lookup skipped: {e})")
+    return _MA_INFO
+
+
+_match_v2 = match
+
+
+def match(naics_code: str, text: str | None = None, limit: int = 20) -> list[dict]:
+    """Same search, with Massachusetts agency names and a mass.gov link filled in."""
+    rows = _match_v2(naics_code, text, limit)
+    info = _ma_info()
+    for r in rows:
+        if r.get("level") == "MA":
+            cit = r.get("citation") or ""
+            r["agency"] = info.get(cit) or _MA_FALLBACK.get(cit) or r.get("agency")
+            if not r.get("url"):
+                r["url"] = "https://www.mass.gov/search?q=" + _quote(cit)
+    return rows
