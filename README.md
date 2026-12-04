@@ -85,6 +85,8 @@ The full data section, with screenshots, is in [docs/README_DATA_SECTION.md](doc
 
 **Airflow DAG `regradar_daily`:** fetch → validate → bronze load → `dbt build` + tests → AI enrichment → run log. Scheduled daily at 06:00 with retries and failure alerts. A full run takes about 7 minutes, and every run writes a row to `APP.PIPELINE_RUNS`, which the app's Dashboard reads to show pipeline health.
 
+![Airflow DAG: a green run](docs/images/airflow_green_graph.png)
+
 **dbt:** all 20 silver and 20 gold models build on Snowflake, with 25 data-quality tests (row-count reconciliation between layers, SCD Type 2 validity, bronze payload checks). Row counts match the original SQL build exactly.
 
 **Governance:**
