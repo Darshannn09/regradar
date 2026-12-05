@@ -2,26 +2,32 @@ import streamlit as st
 import regradar_core as rr
 
 p, hood = st.session_state.profile, st.session_state.neighborhood
-is_food = str(p["naics_code"])[:3] in ("311", "312", "445", "722")
+kind = rr.competitor_kind(p["naics_code"])
+LABEL = {"food": ("Competitors nearby", "People per competitor"),
+         "retail": ("Retail businesses nearby", "People per retail business"),
+         "construction": ("Construction businesses nearby", "People per construction business"),
+         "food_proxy": ("Food businesses nearby", "People per food business")}
 st.title("Dashboard")
 st.caption(f"At a glance for a {p['business_text']} in {hood}")
 rules = rr.match(p["naics_code"])
 deadlines = rr.rules(p["naics_code"])
-loc = (rr.location(p["business_text"], [hood]) or [{}])[0]
+loc = (rr.location(p["business_text"], [hood], p["naics_code"]) or [{}])[0]
 ppc = loc.get("people_per_competitor")
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Rules that apply", len(rules))
 c2.metric("Deadlines, next 60 days", len(deadlines))
-c3.metric("Competitors nearby" if is_food else "Food businesses nearby", loc.get("competitors", 0))
-c4.metric("People per competitor" if is_food else "People per food business", ppc if ppc else "—")
-if not is_food:
-    st.caption("Business counts come from Boston food licenses, so they cover food businesses only.")
+c3.metric(LABEL[kind][0], loc.get("competitors") if loc.get("competitors") is not None else "—")
+c4.metric(LABEL[kind][1], f"{ppc:,}" if ppc else "—")
+if kind == "food_proxy":
+    st.caption("We don't have competitor data for this industry yet, so these count food businesses (Boston food licenses).")
+elif kind in ("retail", "construction"):
+    st.caption("Business counts come from Census business counts by ZIP, mapped to neighborhoods, so they're approximate.")
 
 # Data pipeline health (Airflow writes one row per run to APP.PIPELINE_RUNS)
 try:
     run = rr.pipeline_status()
-except Exception as e:  # noqa: BLE001  the dashboard must load even if the run log is unavailable
-    run, err = None, e
+except Exception:  # noqa: BLE001  the dashboard must load even if the run log is unavailable
+    run = None
 with st.container(border=True):
     if run:
         last = run["last"]
