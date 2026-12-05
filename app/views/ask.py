@@ -10,6 +10,7 @@ st.title("Ask RegRadar")
 st.caption("Ask in plain English. Every answer shows the route, the SQL and the sources.")
 
 OUTSIDE = re.compile(r"\b(permits?|licen[cs]es?|zoning|insurance|tax(es)?|fees?|funding|loans?|inspections?)\b", re.I)
+LEGAL = re.compile(r"\b(compliant|non-?compliant|in compliance|fined|fines|penalt(y|ies)|sued|lawsuit|legal advice|violat\w*)\b", re.I)
 OVERVIEW = re.compile(r"(what (all )?(should|shud|do|must) i (need to )?know|what do i need|can i (open|start)|i (want|plan|am planning) to (open|start)|planning to (open|start)|overview|everything|get started|checklist|requirements)", re.I)
 WHERE = re.compile(r"(where (should|shud|can|do) i (open|start|put|locate)|which neighbou?rhood|best (place|area|neighbou?rhood|location))", re.I)
 SUGGEST = ["What should I know before opening?", "Where should I open?",
@@ -138,7 +139,13 @@ if q:
     if phrase and not overlap and phrase.lower() != q.strip().lower() and len(phrase) <= 40:
         p = {**rr.profile(phrase), "neighborhoods": [hood]}
         is_food = str(p["naics_code"])[:3] in ("311", "312", "445", "722")
-    if OVERVIEW.search(q) or OUTSIDE.search(q):
+    if LEGAL.search(q):
+        r = dict(overview_answer())
+        r["answer"] = ("**RegRadar can't tell you whether your business is compliant or will be fined.** That depends on "
+                       "your specific facts, and only the agency or a lawyer can judge it. Here is what to check: the rules "
+                       "that apply to your business and the deadlines coming up.\n\n" + r["answer"])
+        r["route"] = "overview (legal judgment: not answered)"
+    elif OVERVIEW.search(q) or OUTSIDE.search(q):
         with st.spinner("Answering… (local model, about 10–20 s)"):
             r = with_guidance(q, overview_answer())
     elif WHERE.search(q):
