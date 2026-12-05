@@ -681,3 +681,46 @@ def ask(question: str, user_profile: dict | None = None, user_name: str = "app")
         question = f"{question} (ZIP {z} is in {hood}, Boston)"
         user_profile = {**(user_profile or {}), "neighborhoods": [hood]}
     return _ask_before_zip(question, user_profile, user_name)
+
+
+# ------------------------------------------------------------------ Competitors for retail + construction (Census business counts by ZIP)
+_location_before_sector = location
+_SECTOR_CACHE = {}
+_SECTOR_SQL = """
+WITH ind AS (SELECT industry_key FROM REGRADAR_DB.GOLD.DIM_INDUSTRY WHERE naics_code = %(s)s),
+latest AS (SELECT MAX(year_date_key) AS y FROM REGRADAR_DB.GOLD.FACT_BUSINESS_COUNT WHERE industry_key IN (SELECT industry_key FROM ind))
+SELECT z.primary_neighborhood_name AS neighborhood, SUM(b.establishments) AS n
+FROM REGRADAR_DB.GOLD.FACT_BUSINESS_COUNT b
+JOIN REGRADAR_DB.GOLD.DIM_ZIP z ON z.zip_key = b.zip_key
+WHERE b.industry_key IN (SELECT industry_key FROM ind) AND b.year_date_key = (SELECT y FROM latest)
+GROUP BY 1"""
+
+
+def competitor_kind(naics_code: str | None) -> str:
+    c = str(naics_code or "")
+    if c[:3] in ("311", "312", "445", "722"):
+        return "food"
+    if c[:2] in ("44", "45"):
+        return "retail"
+    if c[:2] == "23":
+        return "construction"
+    return "food_proxy"
+
+
+def location(industry: str, neighborhoods: list[str], naics_code: str | None = None) -> list[dict]:
+    """Food businesses keep Boston food licenses; retail and construction use Census counts by ZIP."""
+    rows = [dict(r) for r in _location_before_sector(industry, neighborhoods)]
+    kind = competitor_kind(naics_code) if naics_code else "food"
+    if kind in ("retail", "construction"):
+        sector = "44-45" if kind == "retail" else "23"
+        if sector not in _SECTOR_CACHE:
+            from regradar_core.ai.db import query
+            _SECTOR_CACHE[sector] = {r["neighborhood"]: int(r["n"] or 0) for r in query(_SECTOR_SQL, {"s": sector})}
+        counts = _SECTOR_CACHE[sector]
+        for r in rows:
+            n = counts.get(r["neighborhood"])
+            r["competitors"] = n
+            r["people_per_competitor"] = round(r["residents"] / n) if n else None
+    for r in rows:
+        r["competitor_kind"] = kind
+    return rows
