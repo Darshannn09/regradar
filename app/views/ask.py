@@ -9,7 +9,7 @@ is_food = str(p["naics_code"])[:3] in ("311", "312", "445", "722")
 st.title("Ask RegRadar")
 st.caption("Ask in plain English. Every answer shows the route, the SQL and the sources.")
 
-OVERVIEW = re.compile(r"(what (all )?(should|shud|do|must) i (need to )?know|overview|everything|get started|checklist)", re.I)
+OVERVIEW = re.compile(r"(what (all )?(should|shud|do|must) i (need to )?know|what do i need|can i (open|start)|i (want|plan|am planning) to (open|start)|planning to (open|start)|overview|everything|get started|checklist|requirements)", re.I)
 WHERE = re.compile(r"(where (should|shud|can|do) i (open|start|put|locate)|which neighbou?rhood|best (place|area|neighbou?rhood|location))", re.I)
 SUGGEST = ["What should I know before opening?", "Where should I open?",
            "Which rules apply to me?", "How many food establishments are in Fenway?"]
@@ -20,7 +20,8 @@ def overview_answer():
     rules = (rr.match(p["naics_code"])[:5] if is_food else
              rr.match(None, f"{p['business_text']} {p['naics_title']} consumer products")[:5])
     deadlines = rr.rules(p["naics_code"])
-    loc = (rr.location(p["business_text"], [hood]) or [{}])[0]
+    loc = (rr.location(p["business_text"], [hood], p["naics_code"]) or [{}])[0]
+    kind = rr.competitor_kind(p["naics_code"])
     out = [f"**What a {p['business_text']} in {hood} should know** "
            f"(industry: NAICS {p['naics_code']}, {p['naics_title']})", "", "**Rules that apply most** (full list in My Rules):"]
     for r in rules:
@@ -29,9 +30,10 @@ def overview_answer():
     out += ["", "**Deadlines in the next 60 days:**"]
     out += [f"- {d['date']}: {d['title']} ({d['deadline_type'].lower()}, {d['agency']})" for d in deadlines] \
         or ["- None found for this business."]
-    comp = "competitors" if is_food else "food businesses"
+    comp = {"food": "competitors", "retail": "retail businesses", "construction": "construction businesses"}.get(kind)
+    count = f", {loc.get('competitors')} {comp}" if comp and loc.get("competitors") is not None else ""
     out += ["", f"**{hood} at a glance:** {loc.get('residents', 0):,} residents, {loc.get('students', 0):,} students nearby, "
-                f"{loc.get('stations', 0)} transit stations, {loc.get('competitors', 0)} {comp}."]
+                f"{loc.get('stations', 0)} transit stations{count}."]
     return {"answer": "\n".join(out), "route": "overview (rules + deadlines + location)", "sql": None,
             "sources": ["My Rules", "deadlines", "Location data"], "confident": True,
             "latency_s": round(time.time() - t0, 2)}
@@ -55,6 +57,38 @@ def where_answer():
     return {"answer": "\n".join(out), "route": "location ranking (all 26 neighborhoods)", "sql": None,
             "sources": ["Census ACS", "College Scorecard", "MBTA", "Analyze Boston"], "confident": True,
             "latency_s": round(time.time() - t0, 2)}
+
+
+def general_guidance(q, facts):
+    """Direct answer from the local model, grounded in RegRadar's facts; None if the model is unavailable."""
+    import os
+    import requests
+    prompt = ("You are RegRadar, an assistant for small business owners in Massachusetts.\n"
+              f"Owner's question: {q}\n\nFacts from RegRadar's data for this owner:\n{facts}\n\n"
+              "Answer the question directly in at most 150 words. Use the facts when they are relevant and name the "
+              "rule citation when you use one. If the question needs information that is not in the facts (for example "
+              "city permits, licenses, zoning, taxes or financing), give practical general guidance and say the owner "
+              "should confirm with the City of Boston or mass.gov. Never invent numbers, dates, fees or rule citations.")
+    try:
+        resp = requests.post(os.getenv("OLLAMA_URL", "http://localhost:11434") + "/api/generate",
+                             json={"model": os.getenv("REGRADAR_LLM_MODEL", "qwen2.5:7b"), "prompt": prompt,
+                                   "stream": False, "options": {"temperature": 0.2}}, timeout=90)
+        return (resp.json().get("response") or "").strip() or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def with_guidance(q, ov):
+    t0 = time.time()
+    g = general_guidance(q, ov["answer"])
+    if g:
+        ov = dict(ov)
+        ov["answer"] = ("**Answer** _(general guidance from our local model, built on the facts below; "
+                        "confirm specifics with the City of Boston or mass.gov)_\n\n" + g +
+                        "\n\n---\n\n**What our data says for your business**\n\n" + ov["answer"])
+        ov["route"] = ov["route"] + " + general guidance"
+        ov["latency_s"] = round(ov["latency_s"] + time.time() - t0, 2)
+    return ov
 
 
 st.session_state.setdefault("chat", [])
@@ -98,16 +132,24 @@ if q:
         phrase = (business_phrase(q) or "").strip()
     except Exception:  # noqa: BLE001
         phrase = ""
-    if phrase and phrase.lower() != q.strip().lower() and phrase.lower() != p["business_text"].lower() and len(phrase) <= 40:
+    generic = {"shop", "store", "business", "company", "a", "an", "the", "my"}
+    overlap = (set(re.findall(r"[a-z]+", phrase.lower())) & set(re.findall(r"[a-z]+", p["business_text"].lower()))) - generic
+    if phrase and not overlap and phrase.lower() != q.strip().lower() and len(phrase) <= 40:
         p = {**rr.profile(phrase), "neighborhoods": [hood]}
         is_food = str(p["naics_code"])[:3] in ("311", "312", "445", "722")
     if OVERVIEW.search(q):
-        r = overview_answer()
+        with st.spinner("Answering… (local model, about 10–20 s)"):
+            r = with_guidance(q, overview_answer())
     elif WHERE.search(q):
         r = where_answer()
     else:
         with st.spinner("Thinking… (local model, about 10–20 s)"):
             agent_profile = p if (p.get("confidence") or 0) >= 0.6 else {"neighborhoods": [hood]}
             r = rr.ask(q, agent_profile, st.session_state.user)
+            if not r.get("confident"):  # safety net: agent not confident, answer from our data instead
+                ov = overview_answer()
+                ov["answer"] = "_The agent wasn't confident about this question, so this answer is built from our data._\n\n" + ov["answer"]
+                ov["route"] = "overview (agent not confident)"
+                r = with_guidance(q, ov)
     st.session_state.chat.append({"q": q, "r": r})
     st.rerun()
