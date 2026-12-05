@@ -351,7 +351,7 @@ python eval/agent_eval.py
 
 | Limitation | Future work |
 |---|---|
-| Competition counts cover **food businesses only** (Boston food licenses) | Add Census business patterns by industry at neighborhood level |
+| Competitor counts cover **food** (Boston food licenses), **retail** and **construction** (Census counts by ZIP, approximate); other industries show area facts only | Competitor counts for every industry |
 | Only **3 Massachusetts regulations** and a few CFR parts with version history | Ingest more of the CMR and more CFR parts |
 | Few rules have **upcoming** deadlines in the data window | Daily pipeline runs keep adding new proposed rules |
 | The app signs in with **any name** and uses one service connection | Per-user Snowflake login, so RBAC and masking apply inside the app too |
