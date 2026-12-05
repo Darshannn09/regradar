@@ -31,9 +31,24 @@ if rows:
         st.info(f"**Largest customer base among these: {big['neighborhood']}**, with {big['residents']:,} residents and "
                 f"{big['stations']} transit stations. We don't have competitor data for this industry yet.")
     order = ranked + [r for r in rows if r not in ranked]
+    if kind == "food_proxy":  # no competitor data for this industry: area facts only for this view
+        for col, r in zip(st.columns(min(len(rows), 4)), rows[:4]):
+            col.metric(f"{r['neighborhood']} · residents", f"{r['residents']:,}",
+                       help=f"{r['stations']} transit stations, median income ${(r['median_income'] or 0):,.0f}")
+        st.subheader("Side by side")
+        st.dataframe(rows, width="stretch", hide_index=True,
+                     column_order=["neighborhood", "residents", "students", "stations", "median_income"],
+                     column_config={"neighborhood": "Neighborhood",
+                                    "residents": st.column_config.NumberColumn("Residents", format="localized"),
+                                    "students": st.column_config.NumberColumn("Students nearby", format="localized"),
+                                    "stations": "Transit stations",
+                                    "median_income": st.column_config.NumberColumn("Median income", format="dollar")})
+        st.bar_chart(rows, x="neighborhood", y="residents", horizontal=True, color="#7FB0FF", x_label="", y_label="")
+        st.caption("Competitor counts exist for food, retail and construction businesses; for this industry we show area facts only.")
+        st.stop()
     for col, r in zip(st.columns(min(len(order), 4)), order[:4]):
         ppc = r["people_per_competitor"]
-        col.metric(r["neighborhood"], f"{ppc:,} / {one}" if ppc else "no data",
+        col.metric(f"{r['neighborhood']} · people per {one}", f"{ppc:,}" if ppc else "no data",
                    help=f"{r['residents']:,} residents ÷ {r['competitors']} {many}" if ppc else "No business count for this area")
 
     st.subheader("Side by side")
